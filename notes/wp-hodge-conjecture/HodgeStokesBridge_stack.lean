@@ -1986,6 +1986,25 @@ lemma pushChain_single {k : ℕ} {E F : Type*} [TopologicalSpace E] [Topological
     pushChain f (Finsupp.single s q) = Finsupp.single (pushSimplex f s) q := by
   simp [pushChain, Finsupp.smul_single]
 
+lemma pushSimplex_id {k : ℕ} {E : Type*} [TopologicalSpace E] (s : Simplex k E) :
+    pushSimplex (ContinuousMap.id E) s = s := rfl
+
+theorem pushChain_id {k : ℕ} {E : Type*} [TopologicalSpace E] (c : Chain k E) :
+    pushChain (ContinuousMap.id E) c = c := by
+  induction c using Finsupp.induction_linear with
+  | zero => simp
+  | add a b ha hb => simp only [map_add, ha, hb]
+  | single s q => simp [pushChain_single, pushSimplex_id]
+
+theorem pushChain_comp {k : ℕ} {E F G : Type*}
+    [TopologicalSpace E] [TopologicalSpace F] [TopologicalSpace G]
+    (g : C(F, G)) (f : C(E, F)) (c : Chain k E) :
+    pushChain (g.comp f) c = pushChain g (pushChain f c) := by
+  induction c using Finsupp.induction_linear with
+  | zero => simp
+  | add a b ha hb => simp only [map_add, ha, hb]
+  | single s q => simp [pushChain_single, pushSimplex, ContinuousMap.comp_assoc]
+
 lemma simplexFace_pushSimplex {k : ℕ} {E F : Type*} [TopologicalSpace E] [TopologicalSpace F]
     (f : C(E, F)) (s : Simplex (k + 1) E) (i : Fin (k + 2)) :
     simplexFace (pushSimplex f s) i = pushSimplex f (simplexFace s i) := rfl
@@ -2710,33 +2729,6 @@ theorem period_eq_of_smooth_homotopy {n d k : ℕ} {X : Set (HSpace n)}
     (boundary_prism_of_isCycle H hcCyc)
 
 end SmoothPrism
-
-/-! ## Prism sync: three lemmas present in HodgeStokesBridge_continuous.lean but missing from
-sections/prism_section.lean (copied verbatim). Agy: fold into prism_section.lean, then delete this file
-and its line in stack.txt. -/
-
-section PrismSync
-
-lemma pushSimplex_id {k : ℕ} {E : Type*} [TopologicalSpace E] (s : Simplex k E) :
-    pushSimplex (ContinuousMap.id E) s = s := rfl
-
-theorem pushChain_id {k : ℕ} {E : Type*} [TopologicalSpace E] (c : Chain k E) :
-    pushChain (ContinuousMap.id E) c = c := by
-  induction c using Finsupp.induction_linear with
-  | zero => simp
-  | add a b ha hb => simp only [map_add, ha, hb]
-  | single s q => simp [pushChain_single, pushSimplex_id]
-
-theorem pushChain_comp {k : ℕ} {E F G : Type*}
-    [TopologicalSpace E] [TopologicalSpace F] [TopologicalSpace G]
-    (g : C(F, G)) (f : C(E, F)) (c : Chain k E) :
-    pushChain (g.comp f) c = pushChain g (pushChain f c) := by
-  induction c using Finsupp.induction_linear with
-  | zero => simp
-  | add a b ha hb => simp only [map_add, ha, hb]
-  | single s q => simp [pushChain_single, pushSimplex, ContinuousMap.comp_assoc]
-
-end PrismSync
 
 
 /-! ## Barycentric subdivision
@@ -10503,5 +10495,68 @@ theorem pn_deg2_bounds_iff {n : ℕ} {c : Chain 2 (HSpace (n + 1))} (hcX : Chain
       fun h => dri_deg2_Pn hcX hcS hcC h⟩⟩
 
 end ClosedAlongStokes
+
+
+/-! ## High-degree forms are closed along smooth projective varieties; curves (Claude)
+
+`closedAlong_of_highDegree`: on a smooth projective `X` of complex dimension `d`, every form of
+degree `m ≥ 2d` is closed along `X` (its exterior derivative has degree `m + 1 > 2d`, and the
+tangent vectors come from a chart of real dimension `2d`, so they are linearly dependent).
+`closedAlong_curve`: every 2-form is closed along a smooth projective curve; hence
+`period_boundary_eq_zero_curve` / `period_eq_of_homologous_curve`: periods of smooth 2-forms are
+invariant under (continuous) homology on any smooth projective curve, not only `CP^1`. -/
+
+section ClosedAlongHighDegree
+
+lemma finrank_hChartSpace (d : ℕ) : Module.finrank ℝ (HChartSpace d) = d * 2 := by
+  simp [HChartSpace, Module.finrank_pi_fintype, Complex.finrank_real_complex]
+
+/-- Every form of degree `m ≥ 2d` is closed along a smooth projective variety of dimension `d`. -/
+theorem closedAlong_of_highDegree {n d m : ℕ} {X : Set (HSpace n)} (hX : SmoothProj n d X)
+    (hm : 2 * d ≤ m) (ω : AmbientForm (HSpace n) m) : ClosedAlong X ω := by
+  intro g hg hgX t ht
+  obtain ⟨U, chartG, u₀, -, -, -, htan⟩ := tangent_in_chart_range hX hg ht hgX
+  choose w hw using fun i : Fin (m + 1) => htan (Pi.single i (1 : ℝ))
+  have hfun : (fun i : Fin (m + 1) => fderiv ℝ g t (Pi.single i (1 : ℝ))) =
+      fun i => fderiv ℝ (fun r => projPt (chartG r)) u₀ (w i) := funext hw
+  rw [hfun]
+  have hdep : ¬ LinearIndependent ℝ w := by
+    intro hli
+    have h1 := hli.fintype_card_le_finrank
+    rw [Fintype.card_fin, finrank_hChartSpace] at h1
+    omega
+  exact ((extDeriv ω (g t)).compContinuousLinearMap
+    (fderiv ℝ (fun r => projPt (chartG r)) u₀)).toAlternatingMap.map_linearDependent w hdep
+
+/-- Every 2-form is closed along a smooth projective curve. -/
+theorem closedAlong_curve {n : ℕ} {X : Set (HSpace n)} (hX : SmoothProj n 1 X)
+    (ω : AmbientForm (HSpace n) 2) : ClosedAlong X ω :=
+  closedAlong_of_highDegree hX le_rfl ω
+
+/-- Top-degree period invariance with continuous bounding chains: on a smooth projective `X` of
+dimension `d`, every smooth form of degree `m ≥ 2d` has zero period on the boundary of any
+continuous chain in `X` whose boundary is smooth. -/
+theorem period_boundary_eq_zero_highDegree {n d m : ℕ} {X : Set (HSpace n)}
+    (hX : SmoothProj n d X) (hm : 2 * d ≤ m) {ω : AmbientForm (HSpace n) m}
+    (hω : ∀ r : ℕ, ContDiff ℝ r ω) {b : Chain (m + 1) (HSpace n)} (hbX : ChainIn X b)
+    (hbd : IsSmoothChain (boundary m b)) : period ω (boundary m b) = 0 :=
+  period_boundary_eq_zero_continuous_of_closedAlong hX hω (closedAlong_of_highDegree hX hm ω) hbX hbd
+
+/-- On a smooth projective curve, every smooth 2-form has zero period on the boundary of any
+continuous 3-chain in the curve whose boundary is smooth. -/
+theorem period_boundary_eq_zero_curve {n : ℕ} {X : Set (HSpace n)} (hX : SmoothProj n 1 X)
+    {ω : AmbientForm (HSpace n) 2} (hω : ∀ r : ℕ, ContDiff ℝ r ω) {b : Chain 3 (HSpace n)}
+    (hbX : ChainIn X b) (hbd : IsSmoothChain (boundary 2 b)) : period ω (boundary 2 b) = 0 :=
+  period_boundary_eq_zero_continuous_of_closedAlong hX hω (closedAlong_curve hX ω) hbX hbd
+
+/-- Periods of smooth 2-forms are homology invariants on any smooth projective curve: smooth
+2-chains differing by the boundary of a continuous 3-chain in the curve have equal periods. -/
+theorem period_eq_of_homologous_curve {n : ℕ} {X : Set (HSpace n)} (hX : SmoothProj n 1 X)
+    {ω : AmbientForm (HSpace n) 2} (hω : ∀ r : ℕ, ContDiff ℝ r ω) {c₁ c₂ : Chain 2 (HSpace n)}
+    (hc₁ : IsSmoothChain c₁) (hc₂ : IsSmoothChain c₂) {b : Chain 3 (HSpace n)} (hbX : ChainIn X b)
+    (hdiff : boundary 2 b = c₁ - c₂) : period ω c₁ = period ω c₂ :=
+  period_eq_of_homologous_continuous_of_closedAlong hX hω (closedAlong_curve hX ω) hc₁ hc₂ hbX hdiff
+
+end ClosedAlongHighDegree
 
 end OMA.HodgeStokesBridge
