@@ -20,6 +20,356 @@ import Mathlib.Analysis.Calculus.ParametricIntegral
 import Mathlib.Analysis.Complex.CauchyIntegral
 import Mathlib.Geometry.Manifold.PartitionOfUnity
 import Mathlib.MeasureTheory.Integral.TorusIntegral
+import Mathlib.MeasureTheory.Function.Jacobian
+import Mathlib.Tactic.FunProp
+import Mathlib.Tactic.FinCases
+import Mathlib.Tactic.NormNum
+
+-- prelude (verbatim, own namespaces): sections/prelude_baseball6438_HodgeSupport.lean
+section StackPrelude0
+
+/-!
+# Hyperplanes avoiding a smooth projective variety
+
+Credit: @Baseball6438. For a projective variety of complex dimension d, almost
+every family of d+1 linear forms has no common projective zero on the variety.
+We use the official projector and chart definitions and prove the resulting
+top homological degree case for arbitrary rational cycles.
+-/
+
+open Set MeasureTheory
+open scoped BigOperators
+open OMA.S_wp_hodge_conjecture
+
+namespace OMA.HodgeTopSupport
+
+abbrev Rows (n d : ℕ) := Fin (d + 1) → Fin (n + 1) → ℂ
+
+lemma normSum_ne_zero {n : ℕ} {w : Fin (n + 1) → ℂ} (hw : w ≠ 0) :
+    (∑ j, w j * star (w j)) ≠ 0 := by
+  obtain ⟨i, hi⟩ : ∃ i, w i ≠ 0 := by
+    by_contra! h
+    exact hw (funext h)
+  have hp : 0 < ∑ j, Complex.normSq (w j) := Finset.sum_pos'
+    (fun j _ => Complex.normSq_nonneg _) ⟨i, Finset.mem_univ _, Complex.normSq_pos.mpr hi⟩
+  simpa only [Complex.star_def, Complex.mul_conj, ← Complex.ofReal_sum, ne_eq,
+    Complex.ofReal_eq_zero] using hp.ne'
+
+lemma projector_column_dot {n : ℕ} (z L : Fin (n + 1) → ℂ) (t : Fin (n + 1)) :
+    (∑ i, L i * projPt z (i,t)) =
+      (∑ i, L i * z i) * star (z t) / (∑ j, z j * star (z j)) := by
+  simp only [projPt, ← mul_div_assoc, ← mul_assoc, Finset.sum_div, Finset.sum_mul]
+
+/-- A linear equation on a projective point can be tested on any of its lifts. -/
+lemma samePoint_preserves_zero {n : ℕ} {z w : Fin (n + 1) → ℂ}
+    (hw : w ≠ 0) (he : projPt z = projPt w) (L : Fin (n + 1) → ℂ)
+    (hz : ∑ i, L i * z i = 0) : ∑ i, L i * w i = 0 := by
+  obtain ⟨t, ht⟩ : ∃ t, w t ≠ 0 := by
+    by_contra! h
+    exact hw (funext h)
+  have h := congrArg (fun p : HSpace n => ∑ i, L i * p (i,t)) he
+  change (∑ i, L i * projPt z (i,t)) = (∑ i, L i * projPt w (i,t)) at h
+  rw [projector_column_dot, projector_column_dot, hz, zero_mul, zero_div] at h
+  have hn := (div_eq_zero_iff.mp h.symm).resolve_right (normSum_ne_zero hw)
+  exact (mul_eq_zero.mp hn).resolve_right (by simpa using ht)
+
+/-- Read the chart parameter from the first d entries of the pivot column. -/
+def chartParameters {n d : ℕ} (i : Fin (n + 1)) (M : Rows n d) : HChartSpace d :=
+  fun a => M a.castSucc i
+
+/-- Keep the other columns and solve each row equation for the pivot coefficient. -/
+noncomputable def recoverRows {n d : ℕ} (g : HChartSpace d → (Fin (n + 1) → ℂ))
+    (i : Fin (n + 1)) (M : Rows n d) : Rows n d :=
+  fun j l => if l = i then
+    -(∑ b : Fin n, M j (i.succAbove b) * g (chartParameters i M) (i.succAbove b)) /
+      g (chartParameters i M) i
+    else M j l
+
+/-- The last pivot entry is unused, so the parameters lie in a null coordinate slice. -/
+def patchDomain {n d : ℕ} (U : Set (HChartSpace d))
+    (g : HChartSpace d → (Fin (n + 1) → ℂ)) (i : Fin (n + 1)) : Set (Rows n d) :=
+  {M | M (Fin.last d) i = 0 ∧ chartParameters i M ∈ U ∧ g (chartParameters i M) i ≠ 0}
+
+lemma domain_null {n d : ℕ} (U : Set (HChartSpace d))
+    (g : HChartSpace d → (Fin (n + 1) → ℂ)) (i : Fin (n + 1)) :
+    Measure.addHaar (patchDomain U g i) = 0 := by
+  let S : Submodule ℝ (Rows n d) :=
+    { carrier := {M | M (Fin.last d) i = 0}
+      zero_mem' := rfl
+      add_mem' := by intro a b ha hb; change a _ _ + b _ _ = 0; rw [ha, hb, add_zero]
+      smul_mem' := by intro r a ha; change r • a _ _ = 0; rw [ha, smul_zero] }
+  have hS : S ≠ ⊤ := by
+    intro he
+    have h1 : (fun _ _ => (1 : ℂ)) ∈ S := by rw [he]; trivial
+    exact one_ne_zero (show (1 : ℂ) = 0 from h1)
+  exact measure_mono_null (t := (S : Set (Rows n d))) (fun _ h => h.1) (Measure.addHaar_submodule Measure.addHaar S hS)
+
+lemma patch_image_null {n d : ℕ} {U : Set (HChartSpace d)}
+    {g : HChartSpace d → (Fin (n + 1) → ℂ)} (hU : IsOpen U)
+    (hg : DifferentiableOn ℝ g U) (i : Fin (n + 1)) :
+    Measure.addHaar (recoverRows g i '' patchDomain U g i) = 0 := by
+  apply addHaar_image_eq_zero_of_differentiableOn_of_addHaar_eq_zero Measure.addHaar _ (domain_null U g i)
+  intro M hM
+  apply DifferentiableAt.differentiableWithinAt
+  have hp : DifferentiableAt ℝ (chartParameters (d := d) i) M := by
+    unfold chartParameters
+    fun_prop
+  have hlift := ((hg _ hM.2.1).differentiableAt (hU.mem_nhds hM.2.1)).comp M hp
+  have hc (t : Fin (n + 1)) :
+      DifferentiableAt ℝ (fun A : Rows n d => g (chartParameters i A) t) M :=
+    differentiableAt_pi.mp hlift t
+  apply differentiableAt_pi.mpr
+  intro j
+  apply differentiableAt_pi.mpr
+  intro l
+  by_cases h : l = i
+  · subst l
+    simp only [recoverRows, ↓reduceIte, div_eq_mul_inv]
+    apply DifferentiableAt.fun_mul _ ((hc i).inv hM.2.2)
+    apply DifferentiableAt.neg
+    apply DifferentiableAt.fun_sum
+    intro b _
+    exact DifferentiableAt.mul (by fun_prop) (hc (i.succAbove b))
+  · simp only [recoverRows, if_neg h]
+    fun_prop
+
+/-- Encoding a bad matrix and its chart parameter recovers the original matrix. -/
+lemma row_in_patch {n d : ℕ} {U : Set (HChartSpace d)}
+    {g : HChartSpace d → (Fin (n + 1) → ℂ)} {u : HChartSpace d} (hu : u ∈ U)
+    (i : Fin (n + 1)) (hi : g u i ≠ 0) (L : Rows n d)
+    (hL : ∀ j, ∑ l, L j l * g u l = 0) :
+    L ∈ recoverRows g i '' patchDomain U g i := by
+  let M : Rows n d := fun j l => if l = i then Fin.lastCases (0 : ℂ) u j else L j l
+  have hp : chartParameters i M = u := by funext a; simp [chartParameters, M]
+  refine ⟨M, ⟨by simp [M], hp ▸ hu, hp ▸ hi⟩, ?_⟩
+  funext j l
+  by_cases h : l = i
+  · subst l
+    simp only [recoverRows, if_pos rfl, hp, M, Fin.succAbove_ne, if_false]
+    apply (div_eq_iff hi).2
+    have hs := hL j
+    rw [Fin.sum_univ_succAbove _ i] at hs
+    exact (neg_eq_iff_add_eq_zero).2 (by simpa [add_comm] using hs)
+  · simp [recoverRows, M, h]
+
+/-- Countably many chart patches suffice. In each patch, the bad matrices form a null set. -/
+theorem smoothProj_smallSupport {n d : ℕ} {X : Set (HSpace n)} (hX : SmoothProj n d X) :
+    SmallSupport n d X := by
+  classical
+  obtain ⟨hAlg, _, hCharts⟩ := hX
+  choose U V g h hu hv hxV himg hrest using fun x : X => hCharts x x.property
+  obtain ⟨T, hT, hcov⟩ := TopologicalSpace.isOpen_iUnion_countable V hv
+  let bad : Set (Rows n d) := ⋃ x ∈ T, ⋃ i : Fin (n + 1),
+    recoverRows (g x) i '' patchDomain (U x) (g x) i
+  have hbad : Measure.addHaar bad = 0 := by
+    apply (measure_biUnion_null_iff hT).mpr
+    intro x _
+    apply measure_iUnion_null
+    intro i
+    exact patch_image_null (hu x).1 ((hu x).2.1.restrictScalars ℝ) i
+  have hproper : bad ≠ univ := by
+    intro he
+    rw [he] at hbad
+    exact (NeZero.ne (Measure.addHaar (univ : Set (Rows n d)))) hbad
+  obtain ⟨L, hL⟩ := Set.nonempty_compl.mpr hproper
+  refine ⟨hAlg, L, ?_⟩
+  intro z hz hzX
+  by_contra! hzero
+  have hall : projPt z ∈ ⋃ x, V x := mem_iUnion.mpr ⟨⟨_, hzX⟩, hxV ⟨_, hzX⟩⟩
+  rw [← hcov] at hall
+  obtain ⟨x, hx, hvz⟩ := mem_iUnion₂.mp hall
+  obtain ⟨u, huu, he⟩ : ∃ u ∈ U x, projPt (g x u) = projPt z := by
+    have hz' : projPt z ∈ X ∩ V x := ⟨hzX, hvz⟩
+    rw [← himg x] at hz'
+    exact hz'
+  have hw := ((hu x).2.2 u huu).1
+  obtain ⟨i, hi⟩ : ∃ i, g x u i ≠ 0 := by
+    by_contra! ha
+    exact hw (funext ha)
+  apply hL
+  exact mem_iUnion₂.mpr ⟨x,hx, mem_iUnion.mpr ⟨i, row_in_patch huu i hi L
+    (fun j => samePoint_preserves_zero hw he.symm (L j) (hzero j))⟩⟩
+
+/-- In top degree the original cycle already has an algebraic support of the required size. -/
+theorem topDegree {n d : ℕ} {X : Set (HSpace n)} (hX : SmoothProj n d X)
+    (c : Chain (2*d) (HSpace n)) (hc : ChainIn X c) (hcy : IsCycle c) :
+    ∃ Y : Set (HSpace n), Y ⊆ X ∧ SmallSupport n d Y ∧
+      ∃ a : Chain (2*d) (HSpace n), ChainIn Y a ∧ IsCycle a ∧
+        ∃ b : Chain (2*d+1) (HSpace n), ChainIn X b ∧ boundary (2*d) b = c - a := by
+  refine ⟨X, Subset.rfl, smoothProj_smallSupport hX, c, hc, hcy, 0, ?_, ?_⟩
+  · intro s hs
+    exact (hs rfl).elim
+  · simp
+
+end OMA.HodgeTopSupport
+
+/-!
+## Smooth chains in arbitrary degree
+-/
+
+open Set MeasureTheory
+open scoped BigOperators
+open OMA.S_wp_hodge_conjecture OMA.HodgeTopSupport
+
+namespace OMA.HodgeChainAvoidance
+
+/-- The literal union of the simplex images with nonzero coefficients. -/
+def carrier {n j : ℕ} (c : Chain j (HSpace n)) : Set (HSpace n) :=
+  {p | ∃ s : ↥c.support, ∃ t, s.val t = p}
+
+/-- The hyperplane part of SmallSupport holds for the carrier of every smooth 2k-chain. -/
+theorem ae_avoids_carrier {n k : ℕ} {c : Chain (2*k) (HSpace n)} (hc : IsSmoothChain c) :
+    ∀ᵐ L : Rows n k ∂Measure.addHaar, ∀ z : Fin (n+1) → ℂ, z ≠ 0 → projPt z ∈ carrier c →
+      ∃ j, (∑ i, L j i * z i) ≠ 0 := by
+  classical
+  let e : HChartSpace k ≃L[ℝ] Param (2*k) := ContinuousLinearEquiv.ofFinrankEq (by
+    simp [HChartSpace, Param, Module.finrank_pi_fintype, Complex.finrank_real_complex, Nat.mul_comm])
+  choose G hG hGt using fun s : ↥c.support => hc s.val (Finsupp.mem_support_iff.mp s.property)
+  let col (s : ↥c.support) (i : Fin (n+1)) (u : HChartSpace k) (l : Fin (n+1)) :=
+    G s (e u) (l,i)
+  have hg (s : ↥c.support) (i : Fin (n+1)) : Differentiable ℝ (col s i) := by
+    intro u
+    apply differentiableAt_pi.mpr
+    intro l
+    exact differentiableAt_pi.mp (((hG s 1).differentiable (by simp)).differentiableAt.comp u
+      e.differentiableAt) (l,i)
+  let bad : Set (Rows n k) := ⋃ s : ↥c.support, ⋃ i : Fin (n+1),
+    recoverRows (col s i) i '' patchDomain univ (col s i) i
+  have hbad : (Measure.addHaar : Measure (Rows n k)) bad = 0 := by
+    apply measure_iUnion_null
+    intro s
+    apply measure_iUnion_null
+    intro i
+    exact patch_image_null isOpen_univ (hg s i).differentiableOn i
+  have hgood : ∀ᵐ L : Rows n k ∂Measure.addHaar, L ∉ bad := by
+    rw [ae_iff]
+    simpa only [not_not, Set.ofPred_mem_eq] using hbad
+  filter_upwards [hgood] with L hL
+  rintro z hz ⟨s, t, ht⟩
+  obtain ⟨i, hi⟩ : ∃ i, z i ≠ 0 := by
+    by_contra! h
+    exact hz (funext h)
+  let u := e.symm (fun a => t.val a.succ)
+  have hu : G s (e u) = projPt z := by simpa [u, ← ht] using hGt s t
+  have he (l : Fin (n+1)) : col s i u l = projPt z (l,i) :=
+    congrFun hu (l,i)
+  have hp : col s i u i ≠ 0 := by
+    rw [he]
+    exact div_ne_zero (mul_ne_zero hi (by simpa using hi)) (normSum_ne_zero hz)
+  by_contra! hzero
+  apply hL
+  refine mem_iUnion.mpr ⟨s, mem_iUnion.mpr ⟨i, row_in_patch (Set.mem_univ u) i hp L ?_⟩⟩
+  intro j
+  simp only [he, projector_column_dot, hzero j, zero_mul, zero_div]
+
+theorem smallSupport_of_algebraic_carrier {n k : ℕ} {c : Chain (2*k) (HSpace n)}
+    (hc : IsSmoothChain c) (ha : ProjAlg n (carrier c)) : SmallSupport n k (carrier c) :=
+  ⟨ha, (ae_avoids_carrier hc).exists⟩
+
+/-- A smooth homologous representative with algebraic carrier gives the required support. -/
+theorem homologousAlgebraicCarrier_witness {n k : ℕ} {X : Set (HSpace n)}
+    (c a : Chain (2*k) (HSpace n)) (b : Chain (2*k+1) (HSpace n))
+    (hin : ChainIn X a) (hs : IsSmoothChain a) (hcy : IsCycle a)
+    (ha : ProjAlg n (carrier a)) (hb : ChainIn X b) (he : boundary (2*k) b = c-a) :
+    ∃ Y : Set (HSpace n), Y ⊆ X ∧ SmallSupport n k Y ∧
+      ∃ a' : Chain (2*k) (HSpace n), ChainIn Y a' ∧ IsCycle a' ∧
+        ∃ b' : Chain (2*k+1) (HSpace n), ChainIn X b' ∧ boundary (2*k) b' = c-a' := by
+  refine ⟨carrier a, ?_, smallSupport_of_algebraic_carrier hs ha, a, ?_, hcy, b, hb, he⟩
+  · rintro _ ⟨s, t, rfl⟩
+    exact hin s.val (Finsupp.mem_support_iff.mp s.property) t
+  · intro s h t
+    exact ⟨⟨s, Finsupp.mem_support_iff.mpr h⟩, t, rfl⟩
+
+end OMA.HodgeChainAvoidance
+
+/-!
+## Two planes in a smooth quadric fourfold
+
+The two planes share a line. Their union has equations z₃ = z₄ = z₂z₅ = 0.
+The forms z₀, z₁, z₂ + z₅ witness the required bound on its dimension.
+-/
+
+open Set OMA.S_wp_hodge_conjecture OMA.HodgeTopSupport
+open scoped BigOperators
+
+namespace OMA.HodgeQuadric
+
+abbrev Vec := Fin 6 → ℂ
+
+def quadric : Set (HSpace 5) :=
+  {x | ∃ z : Vec, z ≠ 0 ∧ projPt z = x ∧ z 0 * z 3 + z 1 * z 4 + z 2 * z 5 = 0}
+
+def twoPlanes : Set (HSpace 5) :=
+  {x | ∃ z : Vec, z ≠ 0 ∧ projPt z = x ∧ z 3 = 0 ∧ z 4 = 0 ∧ z 2 * z 5 = 0}
+
+theorem twoPlanes_subset_quadric : twoPlanes ⊆ quadric := by
+  rintro x ⟨z, hz, he, h3, h4, h25⟩
+  exact ⟨z, hz, he, by rw [h3, h4, h25]; simp⟩
+
+theorem twoPlanes_algebraic : ProjAlg 5 twoPlanes := by
+  let P (i : Fin 6) : MvPolynomial (Fin 6) ℂ := MvPolynomial.X i
+  refine ⟨{P 3, P 4, P 2 * P 5}, ?_, ?_⟩
+  · intro f hf
+    rcases hf with rfl | rfl | h
+    · exact ⟨1, MvPolynomial.isHomogeneous_X ℂ _⟩
+    · exact ⟨1, MvPolynomial.isHomogeneous_X ℂ _⟩
+    · rw [Set.mem_singleton_iff] at h
+      subst f
+      exact ⟨1 + 1, (MvPolynomial.isHomogeneous_X ℂ _).mul (MvPolynomial.isHomogeneous_X ℂ _)⟩
+  · intro x
+    constructor
+    · rintro ⟨z, hz, he, h3, h4, h25⟩
+      refine ⟨z, hz, he, ?_⟩
+      intro f hf
+      rcases hf with rfl | rfl | h
+      · simpa [P] using h3
+      · simpa [P] using h4
+      · rw [Set.mem_singleton_iff] at h
+        subst f
+        simpa [P] using h25
+    · rintro ⟨z, hz, he, heq⟩
+      exact ⟨z, hz, he, by simpa [P] using heq (P 3) (by simp),
+        by simpa [P] using heq (P 4) (by simp),
+        by simpa [P] using heq (P 2 * P 5) (by simp)⟩
+
+def coordinate (j i : Fin 6) : ℂ := if i = j then 1 else 0
+
+lemma coordinate_sum (z : Vec) (j : Fin 6) : ∑ i, coordinate j i * z i = z j := by
+  simp [coordinate, ite_mul]
+
+lemma same_zero_coordinate {z w : Vec} (hz : z ≠ 0) (he : projPt w = projPt z)
+    (j : Fin 6) (hj : w j = 0) : z j = 0 := by
+  rw [← coordinate_sum z j]
+  exact samePoint_preserves_zero hz he _ (by rwa [coordinate_sum])
+
+def forms (j : Fin 3) (i : Fin 6) : ℂ :=
+  if j = 0 then coordinate 0 i else if j = 1 then coordinate 1 i
+  else coordinate 2 i + coordinate 5 i
+
+theorem twoPlanes_smallSupport : SmallSupport 5 2 twoPlanes := by
+  refine ⟨twoPlanes_algebraic, forms, ?_⟩
+  intro z hz hzY
+  obtain ⟨w, _, he, hw3, hw4, hw25⟩ := hzY
+  by_contra! h
+  have h0 : z 0 = 0 := by simpa [forms, coordinate_sum] using h 0
+  have h1 : z 1 = 0 := by simpa [forms, coordinate_sum] using h 1
+  have h25 : z 2 + z 5 = 0 := by
+    simpa [forms, add_mul, Finset.sum_add_distrib, coordinate_sum] using h 2
+  have h3 := same_zero_coordinate hz he 3 hw3
+  have h4 := same_zero_coordinate hz he 4 hw4
+  have hz25 : z 2 = 0 ∧ z 5 = 0 := by
+    rcases mul_eq_zero.mp hw25 with h | h
+    · have ha := same_zero_coordinate hz he 2 h
+      exact ⟨ha, by simpa [ha] using h25⟩
+    · have hb := same_zero_coordinate hz he 5 h
+      exact ⟨by simpa [hb] using h25, hb⟩
+  apply hz
+  funext i
+  fin_cases i <;> first | exact h0 | exact h1 | exact hz25.1 | exact h3 | exact h4 | exact hz25.2
+
+end OMA.HodgeQuadric
+
+end StackPrelude0
 
 /-!
 # Simplicial Stokes' Theorem and Period-Vanishing Bridge for `wp-hodge-conjecture`
@@ -9052,5 +9402,966 @@ theorem dri_deg2_P1_of_periods {c : Chain 2 (HSpace 1)} (hcX : ChainIn CP1 c)
   dri_deg2_P1 hcX hcS hcC (hper p1_omegaFS p1_contDiff_omegaFS)
 
 end P1Deg2Glue
+
+
+/-! ## Degree-2 de Rham injectivity on `CP^n` (Claude)
+
+`dri_deg2_Pn`: a smooth 2-cycle on `Pn n` (`n ≥ 1`) with zero period against the Fubini-Study
+form `pnFS n` bounds a smooth 3-chain in `Pn n`. Route: generic projection from a codimension-2
+centre missing the cycle (via `OMA.HodgeChainAvoidance.ae_avoids_carrier`, @Baseball6438), a
+straight-line homotopy onto a line, Stokes for `pnFS` on `Pn n` (tangent vectors of idempotents are
+off-diagonal), and `dri_deg2_P1` on the line. The Fubini-Study form below generalises Agy's
+`p1_omegaFS` verbatim from `Fin 2` to `Fin (n + 1)`. -/
+
+section PnDeg2
+
+/-- Complex projective space `CP^n` inside `HSpace n`. -/
+def Pn (n : ℕ) : Set (HSpace n) :=
+  {P | ∃ z : Fin (n + 1) → ℂ, z ≠ 0 ∧ projPt z = P}
+
+lemma pn_one_eq_CP1 : Pn 1 = CP1 := rfl
+
+noncomputable def pnFS_alt {n : ℕ} (P : HSpace n) : (HSpace n) [⋀^Fin 2]→ₗ[ℝ] ℂ :=
+  AlternatingMap.mk
+    { toFun := fun v =>
+        ∑ i : Fin (n + 1), ∑ j : Fin (n + 1), ∑ k : Fin (n + 1),
+          P (i, j) * (v 0 (j, k) * v 1 (k, i) - v 1 (j, k) * v 0 (k, i))
+      map_update_add' := fun v l x y => by
+        fin_cases l
+        · simp_rw [← Finset.sum_add_distrib]
+          refine Finset.sum_congr rfl fun i _ =>
+            Finset.sum_congr rfl fun j _ => Finset.sum_congr rfl fun k _ => ?_
+          change P (i, j) * (Function.update v (0 : Fin 2) (x + y) 0 (j, k) *
+              Function.update v (0 : Fin 2) (x + y) 1 (k, i) -
+            Function.update v (0 : Fin 2) (x + y) 1 (j, k) *
+              Function.update v (0 : Fin 2) (x + y) 0 (k, i)) =
+            P (i, j) * (Function.update v (0 : Fin 2) x 0 (j, k) *
+              Function.update v (0 : Fin 2) x 1 (k, i) -
+            Function.update v (0 : Fin 2) x 1 (j, k) *
+              Function.update v (0 : Fin 2) x 0 (k, i)) +
+            P (i, j) * (Function.update v (0 : Fin 2) y 0 (j, k) *
+              Function.update v (0 : Fin 2) y 1 (k, i) -
+            Function.update v (0 : Fin 2) y 1 (j, k) *
+              Function.update v (0 : Fin 2) y 0 (k, i))
+          rw [Function.update_self, Function.update_self, Function.update_self,
+            Function.update_of_ne (Fin.ne_of_val_ne Nat.one_ne_zero),
+            Function.update_of_ne (Fin.ne_of_val_ne Nat.one_ne_zero),
+            Function.update_of_ne (Fin.ne_of_val_ne Nat.one_ne_zero)]
+          simp only [Pi.add_apply]
+          ring
+        · simp_rw [← Finset.sum_add_distrib]
+          refine Finset.sum_congr rfl fun i _ =>
+            Finset.sum_congr rfl fun j _ => Finset.sum_congr rfl fun k _ => ?_
+          change P (i, j) * (Function.update v (1 : Fin 2) (x + y) 0 (j, k) *
+              Function.update v (1 : Fin 2) (x + y) 1 (k, i) -
+            Function.update v (1 : Fin 2) (x + y) 1 (j, k) *
+              Function.update v (1 : Fin 2) (x + y) 0 (k, i)) =
+            P (i, j) * (Function.update v (1 : Fin 2) x 0 (j, k) *
+              Function.update v (1 : Fin 2) x 1 (k, i) -
+            Function.update v (1 : Fin 2) x 1 (j, k) *
+              Function.update v (1 : Fin 2) x 0 (k, i)) +
+            P (i, j) * (Function.update v (1 : Fin 2) y 0 (j, k) *
+              Function.update v (1 : Fin 2) y 1 (k, i) -
+            Function.update v (1 : Fin 2) y 1 (j, k) *
+              Function.update v (1 : Fin 2) y 0 (k, i))
+          rw [Function.update_self, Function.update_self, Function.update_self,
+            Function.update_of_ne (Fin.ne_of_val_ne Nat.zero_ne_one),
+            Function.update_of_ne (Fin.ne_of_val_ne Nat.zero_ne_one),
+            Function.update_of_ne (Fin.ne_of_val_ne Nat.zero_ne_one)]
+          simp only [Pi.add_apply]
+          ring
+      map_update_smul' := fun v l r x => by
+        fin_cases l
+        · simp_rw [Finset.smul_sum]
+          refine Finset.sum_congr rfl fun i _ =>
+            Finset.sum_congr rfl fun j _ => Finset.sum_congr rfl fun k _ => ?_
+          change P (i, j) * (Function.update v (0 : Fin 2) (r • x) 0 (j, k) *
+              Function.update v (0 : Fin 2) (r • x) 1 (k, i) -
+            Function.update v (0 : Fin 2) (r • x) 1 (j, k) *
+              Function.update v (0 : Fin 2) (r • x) 0 (k, i)) =
+            r • (P (i, j) * (Function.update v (0 : Fin 2) x 0 (j, k) *
+              Function.update v (0 : Fin 2) x 1 (k, i) -
+            Function.update v (0 : Fin 2) x 1 (j, k) *
+              Function.update v (0 : Fin 2) x 0 (k, i)))
+          rw [Function.update_self, Function.update_self,
+            Function.update_of_ne (Fin.ne_of_val_ne Nat.one_ne_zero),
+            Function.update_of_ne (Fin.ne_of_val_ne Nat.one_ne_zero)]
+          simp only [Pi.smul_apply, Complex.real_smul]
+          ring
+        · simp_rw [Finset.smul_sum]
+          refine Finset.sum_congr rfl fun i _ =>
+            Finset.sum_congr rfl fun j _ => Finset.sum_congr rfl fun k _ => ?_
+          change P (i, j) * (Function.update v (1 : Fin 2) (r • x) 0 (j, k) *
+              Function.update v (1 : Fin 2) (r • x) 1 (k, i) -
+            Function.update v (1 : Fin 2) (r • x) 1 (j, k) *
+              Function.update v (1 : Fin 2) (r • x) 0 (k, i)) =
+            r • (P (i, j) * (Function.update v (1 : Fin 2) x 0 (j, k) *
+              Function.update v (1 : Fin 2) x 1 (k, i) -
+            Function.update v (1 : Fin 2) x 1 (j, k) *
+              Function.update v (1 : Fin 2) x 0 (k, i)))
+          rw [Function.update_self, Function.update_self,
+            Function.update_of_ne (Fin.ne_of_val_ne Nat.zero_ne_one),
+            Function.update_of_ne (Fin.ne_of_val_ne Nat.zero_ne_one)]
+          simp only [Pi.smul_apply, Complex.real_smul]
+          ring }
+    (fun v i j hij hne => by
+      have hv01 : v 0 = v 1 := by
+        fin_cases i <;> fin_cases j
+        · exact absurd rfl hne
+        · exact hij
+        · exact hij.symm
+        · exact absurd rfl hne
+      simp [hv01])
+
+noncomputable def pnFS_calt {n : ℕ} (P : HSpace n) : (HSpace n) [⋀^Fin 2]→L[ℝ] ℂ :=
+  (pnFS_alt P).mkContinuous (2 * ((n : ℝ) + 1) ^ 3 * ‖P‖) fun v => by
+    change ‖∑ i : Fin (n + 1), ∑ j : Fin (n + 1), ∑ k : Fin (n + 1),
+      P (i, j) * (v 0 (j, k) * v 1 (k, i) - v 1 (j, k) * v 0 (k, i))‖ ≤
+      2 * ((n : ℝ) + 1) ^ 3 * ‖P‖ * ∏ l : Fin 2, ‖v l‖
+    rw [Fin.prod_univ_two]
+    have hterm : ∀ i j k : Fin (n + 1),
+        ‖P (i, j) * (v 0 (j, k) * v 1 (k, i) - v 1 (j, k) * v 0 (k, i))‖ ≤
+          2 * ‖P‖ * (‖v 0‖ * ‖v 1‖) := by
+      intro i j k
+      have hP : ‖P (i, j)‖ ≤ ‖P‖ := norm_le_pi_norm P (i, j)
+      have hv01 : ‖v 0 (j, k)‖ ≤ ‖v 0‖ := norm_le_pi_norm (v 0) (j, k)
+      have hv12 : ‖v 1 (k, i)‖ ≤ ‖v 1‖ := norm_le_pi_norm (v 1) (k, i)
+      have hv11 : ‖v 1 (j, k)‖ ≤ ‖v 1‖ := norm_le_pi_norm (v 1) (j, k)
+      have hv02 : ‖v 0 (k, i)‖ ≤ ‖v 0‖ := norm_le_pi_norm (v 0) (k, i)
+      have hsub : ‖v 0 (j, k) * v 1 (k, i) - v 1 (j, k) * v 0 (k, i)‖ ≤ 2 * (‖v 0‖ * ‖v 1‖) := by
+        calc
+          ‖v 0 (j, k) * v 1 (k, i) - v 1 (j, k) * v 0 (k, i)‖
+              ≤ ‖v 0 (j, k) * v 1 (k, i)‖ + ‖v 1 (j, k) * v 0 (k, i)‖ := norm_sub_le _ _
+          _ = ‖v 0 (j, k)‖ * ‖v 1 (k, i)‖ + ‖v 1 (j, k)‖ * ‖v 0 (k, i)‖ := by
+                rw [norm_mul, norm_mul]
+          _ ≤ ‖v 0‖ * ‖v 1‖ + ‖v 1‖ * ‖v 0‖ := by gcongr
+          _ = 2 * (‖v 0‖ * ‖v 1‖) := by ring
+      calc
+        ‖P (i, j) * (v 0 (j, k) * v 1 (k, i) - v 1 (j, k) * v 0 (k, i))‖
+            = ‖P (i, j)‖ * ‖v 0 (j, k) * v 1 (k, i) - v 1 (j, k) * v 0 (k, i)‖ := norm_mul _ _
+        _ ≤ ‖P‖ * (2 * (‖v 0‖ * ‖v 1‖)) := by gcongr
+        _ = 2 * ‖P‖ * (‖v 0‖ * ‖v 1‖) := by ring
+    calc
+      ‖∑ i : Fin (n + 1), ∑ j : Fin (n + 1), ∑ k : Fin (n + 1),
+          P (i, j) * (v 0 (j, k) * v 1 (k, i) - v 1 (j, k) * v 0 (k, i))‖
+          ≤ ∑ i : Fin (n + 1), ‖∑ j : Fin (n + 1), ∑ k : Fin (n + 1),
+              P (i, j) * (v 0 (j, k) * v 1 (k, i) - v 1 (j, k) * v 0 (k, i))‖ := norm_sum_le _ _
+      _ ≤ ∑ i : Fin (n + 1), ∑ j : Fin (n + 1), ‖∑ k : Fin (n + 1),
+              P (i, j) * (v 0 (j, k) * v 1 (k, i) - v 1 (j, k) * v 0 (k, i))‖ := by
+            refine Finset.sum_le_sum fun i _ => norm_sum_le _ _
+      _ ≤ ∑ i : Fin (n + 1), ∑ j : Fin (n + 1), ∑ k : Fin (n + 1),
+              ‖P (i, j) * (v 0 (j, k) * v 1 (k, i) - v 1 (j, k) * v 0 (k, i))‖ := by
+            refine Finset.sum_le_sum fun i _ =>
+              Finset.sum_le_sum fun j _ => norm_sum_le _ _
+      _ ≤ ∑ _i : Fin (n + 1), ∑ _j : Fin (n + 1), ∑ _k : Fin (n + 1), (2 * ‖P‖ * (‖v 0‖ * ‖v 1‖)) := by
+            refine Finset.sum_le_sum fun i _ =>
+              Finset.sum_le_sum fun j _ =>
+                Finset.sum_le_sum fun k _ => hterm i j k
+      _ = 2 * ((n : ℝ) + 1) ^ 3 * ‖P‖ * (‖v 0‖ * ‖v 1‖) := by
+            simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+            push_cast
+            ring
+
+noncomputable def pnFS_clm (n : ℕ) : HSpace n →L[ℝ] ((HSpace n) [⋀^Fin 2]→L[ℝ] ℂ) :=
+  LinearMap.toContinuousLinearMap
+    { toFun := fun P => pnFS_calt P
+      map_add' := fun P₁ P₂ => by
+        ext v
+        change (∑ i : Fin (n + 1), ∑ j : Fin (n + 1), ∑ k : Fin (n + 1),
+            (P₁ (i, j) + P₂ (i, j)) * (v 0 (j, k) * v 1 (k, i) - v 1 (j, k) * v 0 (k, i))) =
+          (∑ i : Fin (n + 1), ∑ j : Fin (n + 1), ∑ k : Fin (n + 1),
+            P₁ (i, j) * (v 0 (j, k) * v 1 (k, i) - v 1 (j, k) * v 0 (k, i))) +
+          (∑ i : Fin (n + 1), ∑ j : Fin (n + 1), ∑ k : Fin (n + 1),
+            P₂ (i, j) * (v 0 (j, k) * v 1 (k, i) - v 1 (j, k) * v 0 (k, i)))
+        simp_rw [← Finset.sum_add_distrib]
+        refine Finset.sum_congr rfl fun i _ =>
+          Finset.sum_congr rfl fun j _ => Finset.sum_congr rfl fun k _ => ?_
+        ring
+      map_smul' := fun r P => by
+        ext v
+        change (∑ i : Fin (n + 1), ∑ j : Fin (n + 1), ∑ k : Fin (n + 1),
+            ((r : ℂ) * P (i, j)) * (v 0 (j, k) * v 1 (k, i) - v 1 (j, k) * v 0 (k, i))) =
+          (r : ℂ) * ∑ i : Fin (n + 1), ∑ j : Fin (n + 1), ∑ k : Fin (n + 1),
+            P (i, j) * (v 0 (j, k) * v 1 (k, i) - v 1 (j, k) * v 0 (k, i))
+        simp_rw [Finset.mul_sum]
+        refine Finset.sum_congr rfl fun i _ =>
+          Finset.sum_congr rfl fun j _ => Finset.sum_congr rfl fun k _ => ?_
+        ring }
+
+/-- Fubini-Study 2-form on `HSpace n`: `ω(P)(v0, v1) = tr (P (v0 v1 - v1 v0))`. -/
+noncomputable def pnFS (n : ℕ) : AmbientForm (HSpace n) 2 :=
+  fun P => pnFS_clm n P
+
+lemma pnFS_apply {n : ℕ} (P : HSpace n) (v : Fin 2 → HSpace n) :
+    pnFS n P v =
+      ∑ i : Fin (n + 1), ∑ j : Fin (n + 1), ∑ k : Fin (n + 1),
+        P (i, j) * (v 0 (j, k) * v 1 (k, i) - v 1 (j, k) * v 0 (k, i)) := rfl
+
+lemma pn_contDiff_FS (n : ℕ) : ∀ r : ℕ, ContDiff ℝ r (pnFS n) :=
+  fun _ => (pnFS_clm n).contDiff
+
+lemma pnFS_one_apply (P : HSpace 1) (v : Fin 2 → HSpace 1) : pnFS 1 P v = p1_omegaFS P v := rfl
+
+/-! ### Stokes for the Fubini-Study form on `Pn n` -/
+
+/-- A point of `HSpace n` read as a square matrix. -/
+def pnM {n : ℕ} (P : HSpace n) : Matrix (Fin (n + 1)) (Fin (n + 1)) ℂ := Matrix.of fun i j => P (i, j)
+
+lemma pnFS_eq_trace {n : ℕ} (A : HSpace n) (v : Fin 2 → HSpace n) :
+    pnFS n A v = (pnM A * (pnM (v 0) * pnM (v 1) - pnM (v 1) * pnM (v 0))).trace := by
+  rw [pnFS_apply]
+  simp only [Matrix.trace, Matrix.diag, Matrix.mul_apply, Matrix.sub_apply, pnM, Matrix.of_apply]
+  refine Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun j _ => ?_
+  rw [← Finset.sum_sub_distrib, Finset.mul_sum]
+
+/-- Off-diagonal blocks with respect to an idempotent. -/
+lemma pn_offdiag_facts {m : ℕ} {P x : Matrix (Fin m) (Fin m) ℂ} (hP : P * P = P)
+    (hx : x * P + P * x = x) :
+    P * x * P = 0 ∧ (1 - P) * x * (1 - P) = 0 ∧ (1 - P) * x = x * P ∧ P * x = x * (1 - P) := by
+  have h1 : (1 - P) * x = x * P := by
+    rw [sub_mul, one_mul]
+    nth_rewrite 1 [← hx]
+    abel
+  have h2 : P * x = x * (1 - P) := by
+    rw [mul_sub, mul_one]
+    nth_rewrite 2 [← hx]
+    abel
+  refine ⟨?_, ?_, h1, h2⟩
+  · rw [h2, mul_assoc, sub_mul, one_mul, hP, sub_self, mul_zero]
+  · rw [h1, mul_assoc, mul_sub, mul_one, hP, sub_self, mul_zero]
+
+/-- The trace of a product of three off-diagonal blocks vanishes. -/
+lemma pn_trace_offdiag {m : ℕ} {P a b c : Matrix (Fin m) (Fin m) ℂ} (hP : P * P = P)
+    (ha : a * P + P * a = a) (hb : b * P + P * b = b) (hc : c * P + P * c = c) :
+    (a * b * c).trace = 0 := by
+  obtain ⟨-, -, ha1, ha2⟩ := pn_offdiag_facts hP ha
+  obtain ⟨-, -, hb1, hb2⟩ := pn_offdiag_facts hP hb
+  obtain ⟨hc0, hc3, -, -⟩ := pn_offdiag_facts hP hc
+  have hQ : (1 - P) * (1 - P) = 1 - P := by
+    rw [sub_mul, mul_sub, mul_sub, one_mul, mul_one, one_mul, hP]
+    abel
+  have e1 : P * (a * b * c) * P = 0 := by
+    calc P * (a * b * c) * P = (P * a) * b * c * P := by simp only [mul_assoc]
+      _ = a * ((1 - P) * b) * c * P := by rw [ha2]; simp only [mul_assoc]
+      _ = a * b * (P * c * P) := by rw [hb1]; simp only [mul_assoc]
+      _ = 0 := by rw [hc0, mul_zero]
+  have e2 : (1 - P) * (a * b * c) * (1 - P) = 0 := by
+    calc (1 - P) * (a * b * c) * (1 - P) = ((1 - P) * a) * b * c * (1 - P) := by
+          simp only [mul_assoc]
+      _ = a * (P * b) * c * (1 - P) := by rw [ha1]; simp only [mul_assoc]
+      _ = a * b * ((1 - P) * c * (1 - P)) := by rw [hb2]; simp only [mul_assoc]
+      _ = 0 := by rw [hc3, mul_zero]
+  have hsplit : (a * b * c).trace = (P * (a * b * c)).trace + ((1 - P) * (a * b * c)).trace := by
+    rw [← Matrix.trace_add, ← add_mul, add_sub_cancel, one_mul]
+  have t1 : (P * (a * b * c)).trace = 0 := by
+    calc (P * (a * b * c)).trace = (P * (P * (a * b * c))).trace := by
+          conv_rhs => rw [← mul_assoc, hP]
+      _ = (P * (a * b * c) * P).trace := by rw [Matrix.trace_mul_comm]
+      _ = 0 := by rw [e1, Matrix.trace_zero]
+  have t2 : ((1 - P) * (a * b * c)).trace = 0 := by
+    calc ((1 - P) * (a * b * c)).trace = ((1 - P) * ((1 - P) * (a * b * c))).trace := by
+          conv_rhs => rw [← mul_assoc, hQ]
+      _ = ((1 - P) * (a * b * c) * (1 - P)).trace := by rw [Matrix.trace_mul_comm]
+      _ = 0 := by rw [e2, Matrix.trace_zero]
+  rw [hsplit, t1, t2, add_zero]
+
+/-- Points of `Pn n` are idempotent matrices. -/
+lemma pn_idem {n : ℕ} {P : HSpace n} (hP : P ∈ Pn n) : pnM P * pnM P = pnM P := by
+  obtain ⟨z, hz, rfl⟩ := hP
+  have hN := normSum_ne_zero hz
+  ext i j
+  simp only [Matrix.mul_apply, pnM, Matrix.of_apply, projPt]
+  calc ∑ k, z i * star (z k) / (∑ l, z l * star (z l)) * (z k * star (z j) / (∑ l, z l * star (z l)))
+      = z i * star (z j) / (∑ l, z l * star (z l)) ^ 2 * ∑ k, z k * star (z k) := by
+        rw [Finset.mul_sum]
+        refine Finset.sum_congr rfl fun k _ => ?_
+        field_simp
+    _ = z i * star (z j) / (∑ l, z l * star (z l)) := by
+        field_simp
+
+lemma pn_idem_apply {n : ℕ} {P : HSpace n} (hP : P ∈ Pn n) (i j : Fin (n + 1)) :
+    ∑ k, P (i, k) * P (k, j) = P (i, j) := by
+  have h := congrFun (congrFun (pn_idem hP) i) j
+  simpa only [Matrix.mul_apply, pnM, Matrix.of_apply] using h
+
+/-- Tangent vectors to `Pn n` are off-diagonal with respect to the point. -/
+lemma pn_tangent_offdiag {n m : ℕ} {g : Param m → HSpace n} {t : Param m}
+    (hg : DifferentiableAt ℝ g t) (hX : ∀ᶠ x in nhds t, g x ∈ Pn n) (e : Param m) :
+    pnM (fderiv ℝ g t e) * pnM (g t) + pnM (g t) * pnM (fderiv ℝ g t e) =
+      pnM (fderiv ℝ g t e) := by
+  ext i j
+  simp only [Matrix.add_apply, Matrix.mul_apply, pnM, Matrix.of_apply]
+  set G := fderiv ℝ g t with hG
+  let pr : Fin (n + 1) × Fin (n + 1) → (HSpace n →L[ℝ] ℂ) := fun a =>
+    ContinuousLinearMap.proj (R := ℝ) (φ := fun _ : Fin (n + 1) × Fin (n + 1) => ℂ) a
+  have hcoord : ∀ a : Fin (n + 1) × Fin (n + 1),
+      HasFDerivAt (fun x => g x a) ((pr a).comp G) t :=
+    fun a => (pr a).hasFDerivAt.comp t hg.hasFDerivAt
+  have hφ : HasFDerivAt (fun x => (∑ k, g x (i, k) * g x (k, j)) - g x (i, j))
+      ((∑ k, (g t (i, k) • (pr (k, j)).comp G + g t (k, j) • (pr (i, k)).comp G)) -
+        (pr (i, j)).comp G) t :=
+    (HasFDerivAt.fun_sum fun k _ => (hcoord (i, k)).mul (hcoord (k, j))).sub (hcoord (i, j))
+  have hφ0 : (fun x => (∑ k, g x (i, k) * g x (k, j)) - g x (i, j)) =ᶠ[nhds t] fun _ => (0 : ℂ) := by
+    filter_upwards [hX] with x hx
+    rw [pn_idem_apply hx, sub_self]
+  have h0 := (hasFDerivAt_const (𝕜 := ℝ) (0 : ℂ) t).congr_of_eventuallyEq hφ0
+  have he := congrArg (fun L : Param m →L[ℝ] ℂ => L e) (hφ.unique h0)
+  simp only [sub_apply, FunLike.coe_sum, Finset.sum_apply, add_apply, smul_apply,
+    ContinuousLinearMap.comp_apply, ContinuousLinearMap.proj_apply, smul_eq_mul, pr] at he
+  rw [← Finset.sum_add_distrib, ← sub_eq_zero.1 he]
+  refine Finset.sum_congr rfl fun k _ => ?_
+  ring
+
+/-- The exterior derivative of the Fubini-Study form vanishes on off-diagonal tangent vectors. -/
+lemma pn_extDeriv_FS_eq_zero {n : ℕ} {P : HSpace n} (hP : pnM P * pnM P = pnM P)
+    (v : Fin 3 → HSpace n) (hv : ∀ i, pnM (v i) * pnM P + pnM P * pnM (v i) = pnM (v i)) :
+    extDeriv (pnFS n) P v = 0 := by
+  have hdiff : DifferentiableAt ℝ (pnFS n) P := (pnFS_clm n).differentiableAt
+  rw [extDeriv_apply hdiff]
+  refine Finset.sum_eq_zero fun i _ => ?_
+  have hfd : fderiv ℝ (fun x => pnFS n x (i.removeNth v)) P (v i) = pnFS n (v i) (i.removeNth v) := by
+    have h := fderiv_continuousAlternatingMap_apply_apply (f := pnFS n)
+      (g := fun j (_ : HSpace n) => i.removeNth v j) (x := P) hdiff
+      (fun j => differentiableAt_const _) (v i)
+    have hF : fderiv ℝ (pnFS n) P = pnFS_clm n := (pnFS_clm n).fderiv
+    simp only [fderiv_fun_const, Pi.zero_apply, zero_apply,
+      ContinuousAlternatingMap.map_update_zero, Finset.sum_const_zero, add_zero, hF] at h
+    exact h
+  rw [hfd, pnFS_eq_trace, mul_sub, Matrix.trace_sub, ← mul_assoc, ← mul_assoc]
+  have hw : ∀ j, pnM (i.removeNth v j) * pnM P + pnM P * pnM (i.removeNth v j) =
+      pnM (i.removeNth v j) := fun j => by
+    rw [Fin.removeNth_apply]; exact hv _
+  rw [pn_trace_offdiag hP (hv i) (hw 0) (hw 1), pn_trace_offdiag hP (hv i) (hw 1) (hw 0),
+    sub_zero, smul_zero]
+
+/-- Stokes for the Fubini-Study form on `Pn n`: its period on the boundary of any smooth 3-chain
+in `Pn n` vanishes. -/
+theorem pn_period_boundary2_eq_zero {n : ℕ} {b : Chain 3 (HSpace n)} (hbX : ChainIn (Pn n) b)
+    (hbS : IsSmoothChain b) : period (pnFS n) (boundary 2 b) = 0 := by
+  have hsingle : ∀ s : Simplex 3 (HSpace n),
+      (∀ t, s t ∈ Pn n) → IsSmoothSimplex s →
+      period (pnFS n) (boundary 2 (Finsupp.single s 1)) = 0 := by
+    intro s hsX hsS
+    rw [stokes_simplex (pnFS n) (pn_contDiff_FS n) hsS]
+    let g := simplexExtension s
+    have hg_eq : g = Classical.choose hsS := by simp [g, simplexExtension, hsS]
+    have hspec := Classical.choose_spec hsS
+    have hg_diff : Differentiable ℝ g := by
+      rw [hg_eq]; exact (hspec.1 1).differentiable one_ne_zero
+    have hgX : ∀ t ∈ S_wp_hodge_conjecture.stdSimplex 3, g t ∈ Pn n := by
+      intro t ht
+      have h1 : g t = s (toBary t ht) := by
+        rw [hg_eq]; simpa [toBary_succ] using hspec.2 (toBary t ht)
+      rw [h1]
+      exact hsX _
+    have hfront : volume (S_wp_hodge_conjecture.stdSimplex 3 \
+        interior (S_wp_hodge_conjecture.stdSimplex 3)) = 0 := by
+      refine measure_mono_null ?_ ((convex_stdSimplex 3).addHaar_frontier volume)
+      intro t ht
+      exact ⟨subset_closure ht.1, ht.2⟩
+    have hae : S_wp_hodge_conjecture.stdSimplex 3 =ᵐ[volume]
+        interior (S_wp_hodge_conjecture.stdSimplex 3) := by
+      rw [MeasureTheory.ae_eq_set]
+      refine ⟨hfront, ?_⟩
+      rw [Set.sdiff_eq_empty.mpr interior_subset, measure_empty]
+    rw [setIntegral_congr_set hae]
+    refine setIntegral_eq_zero_of_forall_eq_zero fun t ht => ?_
+    have hev : ∀ᶠ x in nhds t, g x ∈ Pn n :=
+      Filter.eventually_of_mem (isOpen_interior.mem_nhds ht) fun x hx => hgX x (interior_subset hx)
+    exact pn_extDeriv_FS_eq_zero (pn_idem (hgX t (interior_subset ht))) _
+      fun i => pn_tangent_offdiag hg_diff.differentiableAt hev _
+  have hsum_b : b = ∑ s ∈ b.support, (b s) • Finsupp.single s (1 : ℚ) := by
+    conv_lhs => rw [← Finsupp.sum_single b]
+    rw [Finsupp.sum]
+    refine Finset.sum_congr rfl fun s _ => ?_
+    simp [Finsupp.smul_single]
+  rw [hsum_b, map_sum]
+  have hper_sum : ∀ (S : Finset (Simplex 3 (HSpace n)))
+      (f : Simplex 3 (HSpace n) → Chain 2 (HSpace n)),
+      period (pnFS n) (∑ s ∈ S, f s) = ∑ s ∈ S, period (pnFS n) (f s) := by
+    intro S f
+    classical
+    induction S using Finset.induction_on with
+    | empty => simp [period]
+    | insert a S ha ih => rw [Finset.sum_insert ha, period_add, ih, Finset.sum_insert ha]
+  rw [hper_sum]
+  refine Finset.sum_eq_zero fun s hs => ?_
+  have hne : b s ≠ 0 := Finsupp.mem_support_iff.mp hs
+  rw [map_smul, period_smul, hsingle s (hbX s hne) (hbS s hne), mul_zero]
+
+/-! ### Matrix actions on projective points -/
+
+/-- `A P A*` for a rectangular matrix `A`. -/
+def pnConj {r n : ℕ} (A : Fin (r + 1) → Fin (n + 1) → ℂ) (P : HSpace n) : HSpace r :=
+  fun ij => ∑ a, ∑ b, A ij.1 a * P (a, b) * star (A ij.2 b)
+
+/-- Trace of a point of `HSpace r`. -/
+def pnTr {r : ℕ} (Q : HSpace r) : ℂ := ∑ i, Q (i, i)
+
+/-- `A z`. -/
+def pnVec {r n : ℕ} (A : Fin (r + 1) → Fin (n + 1) → ℂ) (z : Fin (n + 1) → ℂ) : Fin (r + 1) → ℂ :=
+  fun i => ∑ a, A i a * z a
+
+/-- The normalised action `P ↦ A P A* / tr (A P A*)`, with the trace clamped below by `δ / 2`. -/
+noncomputable def pnAct {r n : ℕ} (δ : ℝ) (A : Fin (r + 1) → Fin (n + 1) → ℂ) (P : HSpace n) :
+    HSpace r :=
+  fun ij => (((p1b_posClamp δ (pnTr (pnConj A P)).re)⁻¹ : ℝ) : ℂ) * pnConj A P ij
+
+lemma pn_normSum {n : ℕ} (z : Fin (n + 1) → ℂ) :
+    ∑ j, z j * star (z j) = ((∑ j, Complex.normSq (z j) : ℝ) : ℂ) := by
+  push_cast
+  refine Finset.sum_congr rfl fun j _ => ?_
+  rw [Complex.star_def, Complex.mul_conj]
+
+lemma pn_normSq_sum_pos {n : ℕ} {z : Fin (n + 1) → ℂ} (hz : z ≠ 0) :
+    0 < ∑ j, Complex.normSq (z j) := by
+  obtain ⟨i, hi⟩ : ∃ i, z i ≠ 0 := by
+    by_contra! h
+    exact hz (funext h)
+  exact lt_of_lt_of_le (Complex.normSq_pos.2 hi)
+    (Finset.single_le_sum (fun j _ => Complex.normSq_nonneg (z j)) (Finset.mem_univ i))
+
+lemma pnConj_projPt {r n : ℕ} (A : Fin (r + 1) → Fin (n + 1) → ℂ) (z : Fin (n + 1) → ℂ) :
+    pnConj A (projPt z) = fun ij =>
+      pnVec A z ij.1 * star (pnVec A z ij.2) / (∑ l, z l * star (z l)) := by
+  funext ij
+  simp only [pnConj, projPt, pnVec, star_sum, star_mul', Finset.sum_mul, Finset.mul_sum,
+    Finset.sum_div]
+  conv_rhs => rw [Finset.sum_comm]
+  refine Finset.sum_congr rfl fun a _ => Finset.sum_congr rfl fun b _ => ?_
+  ring
+
+lemma pnTr_conj_projPt {r n : ℕ} (A : Fin (r + 1) → Fin (n + 1) → ℂ) (z : Fin (n + 1) → ℂ) :
+    pnTr (pnConj A (projPt z)) =
+      (((∑ i, Complex.normSq (pnVec A z i)) / (∑ j, Complex.normSq (z j)) : ℝ) : ℂ) := by
+  rw [pnConj_projPt]
+  simp only [pnTr]
+  rw [← Finset.sum_div, pn_normSum, pn_normSum]
+  push_cast
+  rfl
+
+lemma pnAct_projPt {r n : ℕ} {δ : ℝ} (hδ : 0 < δ) (A : Fin (r + 1) → Fin (n + 1) → ℂ)
+    {z : Fin (n + 1) → ℂ} (hz : z ≠ 0)
+    (h : δ ≤ (∑ i, Complex.normSq (pnVec A z i)) / (∑ j, Complex.normSq (z j))) :
+    pnAct δ A (projPt z) = projPt (pnVec A z) := by
+  have hSz := pn_normSq_sum_pos hz
+  have hSw : 0 < ∑ i, Complex.normSq (pnVec A z i) := by
+    by_contra hle
+    push Not at hle
+    have : (∑ i, Complex.normSq (pnVec A z i)) / (∑ j, Complex.normSq (z j)) ≤ 0 :=
+      div_nonpos_of_nonpos_of_nonneg hle hSz.le
+    linarith
+  funext ij
+  simp only [pnAct]
+  rw [pnTr_conj_projPt, Complex.ofReal_re, p1b_posClamp_eq_self hδ h, pnConj_projPt]
+  simp only [projPt]
+  rw [pn_normSum, pn_normSum, Complex.ofReal_inv, Complex.ofReal_div]
+  have hz' : ((∑ j, Complex.normSq (z j) : ℝ) : ℂ) ≠ 0 := Complex.ofReal_ne_zero.2 hSz.ne'
+  have hw' : ((∑ i, Complex.normSq (pnVec A z i) : ℝ) : ℂ) ≠ 0 := Complex.ofReal_ne_zero.2 hSw.ne'
+  field_simp
+
+lemma pn_contDiff_act {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E] {r n : ℕ} {δ : ℝ}
+    (hδ : 0 < δ) {A : E → Fin (r + 1) → Fin (n + 1) → ℂ} (k : ℕ)
+    (hA : ∀ i a, ContDiff ℝ k (fun x => A x i a)) :
+    ContDiff ℝ k (fun p : E × HSpace n => pnAct δ (A p.1) p.2) := by
+  have hconj : ∀ ij : Fin (r + 1) × Fin (r + 1),
+      ContDiff ℝ k (fun p : E × HSpace n => pnConj (A p.1) p.2 ij) := fun ij =>
+    ContDiff.sum fun a _ => ContDiff.sum fun b _ =>
+      (((hA ij.1 a).comp contDiff_fst).mul ((contDiff_apply ℝ ℂ (a, b)).comp contDiff_snd)).mul
+        (Complex.conjCLE.contDiff.comp ((hA ij.2 b).comp contDiff_fst))
+  have htr : ContDiff ℝ k (fun p : E × HSpace n => (pnTr (pnConj (A p.1) p.2)).re) :=
+    Complex.reCLM.contDiff.comp (ContDiff.sum fun i _ => hconj (i, i))
+  have hcl : ContDiff ℝ k (fun p : E × HSpace n =>
+      (p1b_posClamp δ (pnTr (pnConj (A p.1) p.2)).re)⁻¹) :=
+    ((p1b_contDiff_posClamp δ k).comp htr).inv fun p =>
+      (lt_of_lt_of_le (half_pos hδ) (p1b_half_le_posClamp hδ)).ne'
+  exact contDiff_pi.2 fun ij => (Complex.ofRealCLM.contDiff.comp hcl).mul (hconj ij)
+
+/-- The coordinate embedding `ℂ^2 → ℂ^(n+1)` onto the first two coordinates. -/
+def pnB (n : ℕ) : Fin (n + 1) → Fin 2 → ℂ := fun i a => if i.val = a.val then 1 else 0
+
+/-- The block embedding `Q ↦ B Q B*` of `HSpace 1` into `HSpace n`, as a continuous linear map. -/
+noncomputable def pnEmb (n : ℕ) : HSpace 1 →L[ℝ] HSpace n :=
+  LinearMap.toContinuousLinearMap
+    { toFun := pnConj (pnB n)
+      map_add' := fun P Q => by
+        funext ij
+        simp only [pnConj, Pi.add_apply, mul_add, add_mul, Finset.sum_add_distrib]
+      map_smul' := fun c P => by
+        funext ij
+        simp only [pnConj, Pi.smul_apply, Complex.real_smul, RingHom.id_apply, Finset.mul_sum]
+        refine Finset.sum_congr rfl fun a _ => Finset.sum_congr rfl fun b _ => ?_
+        ring }
+
+lemma pnEmb_apply {n : ℕ} (Q : HSpace 1) : pnEmb n Q = pnConj (pnB n) Q := rfl
+
+lemma pnVec_B {n : ℕ} (w : Fin 2 → ℂ) (i : Fin (n + 2)) :
+    pnVec (pnB (n + 1)) w i = if i.val = 0 then w 0 else if i.val = 1 then w 1 else 0 := by
+  simp only [pnVec, pnB]
+  split_ifs <;> simp_all
+
+lemma pnVec_B_normSq {n : ℕ} (w : Fin 2 → ℂ) :
+    ∑ i, Complex.normSq (pnVec (pnB (n + 1)) w i) = ∑ j, Complex.normSq (w j) := by
+  rw [Fin.sum_univ_succ, Fin.sum_univ_succ, Fin.sum_univ_two]
+  simp only [pnVec_B, Fin.val_zero, Fin.val_succ, if_true, Fin.succ_zero_eq_one, Fin.val_one]
+  have hrest : ∀ j : Fin n, (if j.val + 1 + 1 = 0 then w 0 else if j.val + 1 + 1 = 1 then w 1 else 0)
+      = 0 := fun j => by rw [if_neg (by omega), if_neg (by omega)]
+  simp only [show (1 : ℕ) ≠ 0 from one_ne_zero, if_false, hrest,
+    Complex.normSq_zero, Finset.sum_const_zero, add_zero]
+
+/-- `pnM (A P A*) = A (pnM P) A^H`. -/
+lemma pnM_conj {r n : ℕ} (A : Fin (r + 1) → Fin (n + 1) → ℂ) (P : HSpace n) :
+    pnM (pnConj A P) = Matrix.of A * pnM P * (Matrix.of A).conjTranspose := by
+  ext i j
+  simp only [pnM, pnConj, Matrix.of_apply, Matrix.mul_apply, Matrix.conjTranspose_apply]
+  rw [Finset.sum_comm]
+  refine Finset.sum_congr rfl fun b _ => ?_
+  rw [Finset.sum_mul]
+
+lemma pnB_isometry {n : ℕ} :
+    (Matrix.of (pnB (n + 1))).conjTranspose * Matrix.of (pnB (n + 1)) = 1 := by
+  ext a b
+  simp only [Matrix.mul_apply, Matrix.conjTranspose_apply, Matrix.of_apply, pnB, Matrix.one_apply]
+  rw [Fin.sum_univ_succ, Fin.sum_univ_succ]
+  have hrest : ∀ j : Fin n, star (if (j.succ.succ : Fin (n + 2)).val = a.val then (1 : ℂ) else 0) *
+      (if (j.succ.succ : Fin (n + 2)).val = b.val then 1 else 0) = 0 := fun j => by
+    have ha := a.isLt
+    rw [if_neg (by simp only [Fin.val_succ]; omega), star_zero, zero_mul]
+  rw [Finset.sum_eq_zero fun j _ => hrest j, add_zero]
+  fin_cases a <;> fin_cases b <;> simp
+
+/-- The block embedding carries the Fubini-Study form of `CP^1` to that of `CP^(n+1)`. -/
+lemma pnFS_emb {n : ℕ} (Q : HSpace 1) (v : Fin 2 → HSpace 1) :
+    pnFS (n + 1) (pnEmb (n + 1) Q) (fun i => pnEmb (n + 1) (v i)) = p1_omegaFS Q v := by
+  rw [← pnFS_one_apply, pnFS_eq_trace, pnFS_eq_trace]
+  simp only [pnEmb_apply, pnM_conj]
+  set B := Matrix.of (pnB (n + 1))
+  have hB : B.conjTranspose * B = 1 := pnB_isometry
+  have e1 : ∀ X Y : Matrix (Fin 2) (Fin 2) ℂ,
+      B * X * B.conjTranspose * (B * Y * B.conjTranspose) = B * (X * Y) * B.conjTranspose := by
+    intro X Y
+    simp only [Matrix.mul_assoc]
+    rw [← Matrix.mul_assoc B.conjTranspose B, hB, Matrix.one_mul]
+  rw [e1, e1, ← Matrix.sub_mul, ← Matrix.mul_sub, e1, Matrix.trace_mul_comm, ← Matrix.mul_assoc, hB,
+    Matrix.one_mul]
+
+/-! ### A projection centre missing the cycle -/
+
+/-- The 2-by-2 minor of `L` on the first two coordinates. -/
+def pnDet {n : ℕ} (L : Fin 2 → Fin (n + 2) → ℂ) : ℂ := L 0 0 * L 1 1 - L 0 1 * L 1 0
+
+/-- Generic projection centre: two linear forms without common zero on the carrier of `c`, whose
+minor on the first two coordinates is invertible (uses @Baseball6438's `ae_avoids_carrier`). -/
+lemma pn_exists_centre {n : ℕ} {c : Chain 2 (HSpace (n + 1))} (hcS : IsSmoothChain c) :
+    ∃ L : Fin 2 → Fin (n + 2) → ℂ, pnDet L ≠ 0 ∧
+      ∀ z : Fin (n + 2) → ℂ, z ≠ 0 → projPt z ∈ OMA.HodgeChainAvoidance.carrier c →
+        pnVec L z ≠ 0 := by
+  have hae := OMA.HodgeChainAvoidance.ae_avoids_carrier (n := n + 1) (k := 1) (c := c) hcS
+  let U : Set (Fin 2 → Fin (n + 2) → ℂ) := {L | pnDet L ≠ 0}
+  have hU : IsOpen U := isOpen_ne_fun (by unfold pnDet; fun_prop) continuous_const
+  have hUne : U.Nonempty := ⟨fun i a => if i.val = a.val then 1 else 0, by simp [U, pnDet]⟩
+  by_contra hall
+  push Not at hall
+  have hsub : U ⊆ {L : Fin 2 → Fin (n + 2) → ℂ | ¬ ∀ z : Fin (n + 2) → ℂ, z ≠ 0 →
+      projPt z ∈ OMA.HodgeChainAvoidance.carrier c → ∃ j, (∑ i, L j i * z i) ≠ 0} := by
+    intro L hL hgood
+    obtain ⟨z, hz, hzc, hLz⟩ := hall L hL
+    obtain ⟨j, hj⟩ := hgood z hz hzc
+    exact hj (congrFun hLz j)
+  exact (hU.measure_pos Measure.addHaar hUne).ne' (measure_mono_null hsub (ae_iff.1 hae))
+
+lemma pn_exists_lower {X : Type*} [TopologicalSpace X] {S : Set X} (hS : IsCompact S) {f : X → ℝ}
+    (hf : Continuous f) (hpos : ∀ x ∈ S, 0 < f x) : ∃ δ, 0 < δ ∧ ∀ x ∈ S, δ ≤ f x := by
+  rcases S.eq_empty_or_nonempty with rfl | hne
+  · exact ⟨1, one_pos, fun x hx => hx.elim⟩
+  · obtain ⟨x₀, hx₀, hmin⟩ := hS.exists_isMinOn hne hf.continuousOn
+    exact ⟨f x₀, hpos x₀ hx₀, fun x hx => hmin hx⟩
+
+lemma pn_isCompact_carrier {n : ℕ} (c : Chain 2 (HSpace n)) :
+    IsCompact (OMA.HodgeChainAvoidance.carrier (j := 2) c) := by
+  have : CompactSpace (BarySimplex 2) := sdh_compactSpace_barySimplex 2
+  have heq : OMA.HodgeChainAvoidance.carrier (j := 2) c = ⋃ s : ↥c.support, Set.range s.val := by
+    ext p
+    simp [OMA.HodgeChainAvoidance.carrier, Set.mem_iUnion, Set.mem_range]
+  rw [heq]
+  exact isCompact_iUnion fun s => isCompact_range s.val.continuous
+
+lemma pn_chainIn_carrier {n : ℕ} (c : Chain 2 (HSpace n)) :
+    ChainIn (OMA.HodgeChainAvoidance.carrier (j := 2) c) c :=
+  fun s hs t => ⟨⟨s, Finsupp.mem_support_iff.2 hs⟩, t, rfl⟩
+
+lemma pn_pushChain_congr {k : ℕ} {E F : Type*} [TopologicalSpace E] [TopologicalSpace F]
+    {f g : C(E, F)} {X : Set E} (hfg : ∀ x ∈ X, f x = g x) {c : Chain k E} (hc : ChainIn X c) :
+    pushChain f c = pushChain g c := by
+  unfold pushChain
+  rw [Finsupp.linearCombination_apply, Finsupp.linearCombination_apply]
+  refine Finsupp.sum_congr fun s hs => ?_
+  have h : pushSimplex f s = pushSimplex g s :=
+    ContinuousMap.ext fun t => hfg _ (hc s (Finsupp.mem_support_iff.1 hs) t)
+  rw [h]
+
+/-! ### The projection onto the first coordinate line along the centre -/
+
+/-- Inverse of the minor. -/
+noncomputable def pnNinv {n : ℕ} (L : Fin 2 → Fin (n + 2) → ℂ) : Fin 2 → Fin 2 → ℂ :=
+  fun i c => (pnDet L)⁻¹ * (![![L 1 1, -L 0 1], ![-L 1 0, L 0 0]] i c)
+
+/-- `K = N⁻¹ L`: same kernel as `L`, identity on the first two coordinates. -/
+noncomputable def pnK {n : ℕ} (L : Fin 2 → Fin (n + 2) → ℂ) : Fin 2 → Fin (n + 2) → ℂ :=
+  fun i a => ∑ c, pnNinv L i c * L c a
+
+lemma pnVec_comb {r n : ℕ} (A : Fin (r + 1) → Fin (n + 1) → ℂ) (α β : ℂ) (u v : Fin (n + 1) → ℂ) :
+    pnVec A (fun i => α * u i + β * v i) = fun i => α * pnVec A u i + β * pnVec A v i := by
+  funext i
+  simp only [pnVec, mul_add, Finset.sum_add_distrib, Finset.mul_sum]
+  congr 1 <;> refine Finset.sum_congr rfl fun a _ => ?_ <;> ring
+
+lemma pnK_B {n : ℕ} {L : Fin 2 → Fin (n + 2) → ℂ} (hd : pnDet L ≠ 0) (w : Fin 2 → ℂ) :
+    pnVec (pnK L) (pnVec (pnB (n + 1)) w) = w := by
+  funext i
+  show ∑ a, pnK L i a * pnVec (pnB (n + 1)) w a = w i
+  rw [Fin.sum_univ_succ, Fin.sum_univ_succ]
+  have hrest : ∀ j : Fin n, pnK L i j.succ.succ * pnVec (pnB (n + 1)) w j.succ.succ = 0 := fun j => by
+    rw [pnVec_B, if_neg (by simp only [Fin.val_succ]; omega),
+      if_neg (by simp only [Fin.val_succ]; omega), mul_zero]
+  rw [Finset.sum_eq_zero fun j _ => hrest j, add_zero, pnVec_B, pnVec_B]
+  simp only [Fin.val_zero, if_true, Fin.succ_zero_eq_one, Fin.val_one,
+    show (0 : ℕ) + 1 ≠ 0 from one_ne_zero, if_false]
+  simp only [pnK, pnNinv, Fin.sum_univ_two]
+  unfold pnDet at hd ⊢
+  fin_cases i
+  · simp only [Fin.zero_eta, Matrix.cons_val_zero, Matrix.cons_val_one]
+    field_simp
+    ring
+  · simp only [Fin.mk_one, Matrix.cons_val_one, Matrix.cons_val_zero]
+    field_simp
+    ring
+
+lemma pnK_vec {n : ℕ} (L : Fin 2 → Fin (n + 2) → ℂ) (z : Fin (n + 2) → ℂ) (i : Fin 2) :
+    pnVec (pnK L) z i = ∑ c, pnNinv L i c * pnVec L z c := by
+  simp only [pnVec, pnK, Finset.sum_mul, Finset.mul_sum]
+  rw [Finset.sum_comm]
+  refine Finset.sum_congr rfl fun c _ => Finset.sum_congr rfl fun a _ => ?_
+  ring
+
+lemma pnK_vec_eq_zero {n : ℕ} {L : Fin 2 → Fin (n + 2) → ℂ} (hd : pnDet L ≠ 0)
+    {z : Fin (n + 2) → ℂ} (h : pnVec (pnK L) z = 0) : pnVec L z = 0 := by
+  have h0 := pnK_vec L z 0
+  have h1 := pnK_vec L z 1
+  rw [congrFun h 0] at h0
+  rw [congrFun h 1] at h1
+  simp only [Pi.zero_apply, pnNinv, Fin.sum_univ_two, Matrix.cons_val_zero,
+    Matrix.cons_val_one] at h0 h1
+  have hdi : (pnDet L)⁻¹ ≠ 0 := inv_ne_zero hd
+  have e0 : L 1 1 * pnVec L z 0 - L 0 1 * pnVec L z 1 = 0 := by
+    have := h0.symm
+    rw [mul_assoc, mul_assoc, ← mul_add] at this
+    linear_combination (mul_eq_zero.1 this).resolve_left hdi
+  have e1 : -L 1 0 * pnVec L z 0 + L 0 0 * pnVec L z 1 = 0 := by
+    have := h1.symm
+    rw [mul_assoc, mul_assoc, ← mul_add] at this
+    linear_combination (mul_eq_zero.1 this).resolve_left hdi
+  unfold pnDet at hd
+  funext i
+  fin_cases i
+  · have : (L 0 0 * L 1 1 - L 0 1 * L 1 0) * pnVec L z 0 = 0 := by
+      linear_combination L 0 0 * e0 + L 0 1 * e1
+    exact (mul_eq_zero.1 this).resolve_left hd
+  · have : (L 0 0 * L 1 1 - L 0 1 * L 1 0) * pnVec L z 1 = 0 := by
+      linear_combination L 1 0 * e0 + L 1 1 * e1
+    exact (mul_eq_zero.1 this).resolve_left hd
+
+/-- The straight-line homotopy `M t = (1 - t) I + t B K` from the identity to the projection. -/
+noncomputable def pnMt {n : ℕ} (L : Fin 2 → Fin (n + 2) → ℂ) (t : ℝ) :
+    Fin (n + 2) → Fin (n + 2) → ℂ :=
+  fun i a => (if i = a then 1 else 0) +
+    (t : ℂ) * ((∑ b, pnB (n + 1) i b * pnK L b a) - (if i = a then 1 else 0))
+
+lemma pnMt_vec {n : ℕ} (L : Fin 2 → Fin (n + 2) → ℂ) (t : ℝ) (z : Fin (n + 2) → ℂ) :
+    pnVec (pnMt L t) z =
+      fun i => (1 - (t : ℂ)) * z i + (t : ℂ) * pnVec (pnB (n + 1)) (pnVec (pnK L) z) i := by
+  funext i
+  have hid : ∑ a, (if i = a then (1 : ℂ) else 0) * z a = z i := by
+    simp only [ite_mul, one_mul, zero_mul, Finset.sum_ite_eq, Finset.mem_univ, if_true]
+  have hBK : ∑ a, (∑ b, pnB (n + 1) i b * pnK L b a) * z a =
+      pnVec (pnB (n + 1)) (pnVec (pnK L) z) i := by
+    simp only [pnVec, Finset.sum_mul, Finset.mul_sum]
+    rw [Finset.sum_comm]
+    refine Finset.sum_congr rfl fun b _ => Finset.sum_congr rfl fun a _ => ?_
+    ring
+  simp only [pnVec, pnMt, add_mul, mul_sub, sub_mul, Finset.sum_add_distrib, Finset.sum_sub_distrib,
+    mul_assoc, ← Finset.mul_sum]
+  rw [hid, ← pnVec, hBK]
+  simp only [pnVec]
+  ring
+
+lemma pnK_Mt {n : ℕ} {L : Fin 2 → Fin (n + 2) → ℂ} (hd : pnDet L ≠ 0) (t : ℝ) (z : Fin (n + 2) → ℂ) :
+    pnVec (pnK L) (pnVec (pnMt L t) z) = pnVec (pnK L) z := by
+  rw [pnMt_vec, pnVec_comb, pnK_B hd]
+  funext i
+  ring
+
+lemma pnVec_zero {r n : ℕ} (A : Fin (r + 1) → Fin (n + 1) → ℂ) : pnVec A 0 = 0 := by
+  funext i
+  simp [pnVec]
+
+lemma pnMt_vec_ne_zero {n : ℕ} {L : Fin 2 → Fin (n + 2) → ℂ} (hd : pnDet L ≠ 0) (t : ℝ)
+    {z : Fin (n + 2) → ℂ} (hK : pnVec (pnK L) z ≠ 0) : pnVec (pnMt L t) z ≠ 0 := by
+  intro h
+  apply hK
+  rw [← pnK_Mt hd t z, h, pnVec_zero]
+
+lemma pn_contDiff_Mt {n : ℕ} (L : Fin 2 → Fin (n + 2) → ℂ) (i a : Fin (n + 2)) (r : ℕ) :
+    ContDiff ℝ r (fun t : ℝ => pnMt L t i a) :=
+  contDiff_const.add (Complex.ofRealCLM.contDiff.mul contDiff_const)
+
+lemma pn_contDiff_trConj {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E] {r n : ℕ}
+    {A : E → Fin (r + 1) → Fin (n + 1) → ℂ} (k : ℕ) (hA : ∀ i a, ContDiff ℝ k (fun x => A x i a)) :
+    ContDiff ℝ k (fun p : E × HSpace n => (pnTr (pnConj (A p.1) p.2)).re) :=
+  Complex.reCLM.contDiff.comp (ContDiff.sum fun i _ => ContDiff.sum fun a _ => ContDiff.sum fun b _ =>
+    (((hA i a).comp contDiff_fst).mul ((contDiff_apply ℝ ℂ (a, b)).comp contDiff_snd)).mul
+      (Complex.conjCLE.contDiff.comp ((hA i b).comp contDiff_fst)))
+
+lemma pn_act_eq_of_le {r n : ℕ} {δ : ℝ} (hδ : 0 < δ) (A : Fin (r + 1) → Fin (n + 1) → ℂ)
+    {z : Fin (n + 1) → ℂ} (hz : z ≠ 0) (h : δ ≤ (pnTr (pnConj A (projPt z))).re) :
+    pnAct δ A (projPt z) = projPt (pnVec A z) := by
+  rw [pnTr_conj_projPt, Complex.ofReal_re] at h
+  exact pnAct_projPt hδ A hz h
+
+lemma pnEmb_projPt {n : ℕ} (w : Fin 2 → ℂ) :
+    pnEmb (n + 1) (projPt w) = projPt (pnVec (pnB (n + 1)) w) := by
+  rw [pnEmb_apply, pnConj_projPt]
+  funext ij
+  simp only [projPt]
+  rw [pn_normSum (pnVec (pnB (n + 1)) w), pn_normSum w, pnVec_B_normSq]
+
+/-! ### Periods under the block embedding -/
+
+lemma pn_period_sum {n j : ℕ} (ω : AmbientForm (HSpace n) j) {ι : Type*} (S : Finset ι)
+    (f : ι → Chain j (HSpace n)) : period ω (∑ s ∈ S, f s) = ∑ s ∈ S, period ω (f s) := by
+  classical
+  induction S using Finset.induction_on with
+  | empty => simp [period]
+  | insert a S ha ih => rw [Finset.sum_insert ha, period_add, ih, Finset.sum_insert ha]
+
+lemma pn_period_single {n j : ℕ} (ω : AmbientForm (HSpace n) j) (s : Simplex j (HSpace n)) :
+    period ω (Finsupp.single s 1) = simplexPeriod ω s := by
+  unfold period
+  rw [Finsupp.sum_single_index (by simp)]
+  simp
+
+lemma pn_simplexPeriod_emb {n : ℕ} {s : Simplex 2 (HSpace 1)} (hs : IsSmoothSimplex s) :
+    simplexPeriod (pnFS (n + 1)) (pushSimplex ⟨pnEmb (n + 1), (pnEmb (n + 1)).continuous⟩ s) =
+      simplexPeriod p1_omegaFS s := by
+  let g := simplexExtension s
+  have hg_eq : g = Classical.choose hs := by simp [g, simplexExtension, hs]
+  have hspec := Classical.choose_spec hs
+  have hg_cd : ∀ r : ℕ, ContDiff ℝ r g := by rw [hg_eq]; exact hspec.1
+  have hgs : ∀ t : BarySimplex 2, g (fun i => t.val i.succ) = s t := by rw [hg_eq]; exact hspec.2
+  rw [simplexPeriod_eq_of_extension (pnFS (n + 1)) (g := fun u => pnEmb (n + 1) (g u))
+    (fun r => (pnEmb (n + 1)).contDiff.comp (hg_cd r))
+    (fun t => by simp only [pushSimplex, ContinuousMap.comp_apply, ContinuousMap.coe_mk]; rw [hgs])]
+  show _ = ∫ t in S_wp_hodge_conjecture.stdSimplex 2,
+    p1_omegaFS (g t) (fun i => fderiv ℝ g t (Pi.single i (1 : ℝ)))
+  refine setIntegral_congr_fun (measurableSet_stdSimplex 2) fun t _ => ?_
+  have hfd : fderiv ℝ (fun u => pnEmb (n + 1) (g u)) t = (pnEmb (n + 1)).comp (fderiv ℝ g t) :=
+    ((pnEmb (n + 1)).hasFDerivAt.comp t
+      ((hg_cd 1).differentiable one_ne_zero t).hasFDerivAt).fderiv
+  simp only [hfd, ContinuousLinearMap.comp_apply]
+  exact pnFS_emb _ _
+
+lemma pn_period_emb {n : ℕ} {c : Chain 2 (HSpace 1)} (hc : IsSmoothChain c) :
+    period (pnFS (n + 1)) (pushChain ⟨pnEmb (n + 1), (pnEmb (n + 1)).continuous⟩ c) =
+      period p1_omegaFS c := by
+  have hsum : c = ∑ s ∈ c.support, (c s) • Finsupp.single s (1 : ℚ) := by
+    conv_lhs => rw [← Finsupp.sum_single c]
+    rw [Finsupp.sum]
+    refine Finset.sum_congr rfl fun s _ => ?_
+    simp [Finsupp.smul_single]
+  rw [hsum, map_sum, pn_period_sum, pn_period_sum]
+  refine Finset.sum_congr rfl fun s hs => ?_
+  rw [map_smul, period_smul, period_smul, pushChain_single, pn_period_single, pn_period_single,
+    pn_simplexPeriod_emb (hc s (Finsupp.mem_support_iff.1 hs))]
+
+/-! ### The homotopy, the projection and the embedding as continuous maps -/
+
+/-- The homotopy `(t, P) ↦ M_t P M_t* / tr` (clamped). -/
+noncomputable def pnHom {n : ℕ} (L : Fin 2 → Fin (n + 2) → ℂ) {δ : ℝ} (hδ : 0 < δ) :
+    C(ℝ × HSpace (n + 1), HSpace (n + 1)) :=
+  ⟨fun p => pnAct δ (pnMt L p.1) p.2,
+    (pn_contDiff_act hδ 0 fun i a => pn_contDiff_Mt L i a 0).continuous⟩
+
+lemma pn_contDiff_hom {n : ℕ} (L : Fin 2 → Fin (n + 2) → ℂ) {δ : ℝ} (hδ : 0 < δ) (r : ℕ) :
+    ContDiff ℝ r (pnHom L hδ) :=
+  pn_contDiff_act hδ r fun i a => pn_contDiff_Mt L i a r
+
+lemma pn_contDiff_trConj_const {r n : ℕ} (A : Fin (r + 1) → Fin (n + 1) → ℂ) (k : ℕ) :
+    ContDiff ℝ k (fun P : HSpace n => (pnTr (pnConj A P)).re) :=
+  Complex.reCLM.contDiff.comp (ContDiff.sum fun _ _ => ContDiff.sum fun a _ => ContDiff.sum fun b _ =>
+    (contDiff_const.mul (contDiff_apply ℝ ℂ (a, b))).mul contDiff_const)
+
+lemma pn_contDiff_act_const {r n : ℕ} {δ : ℝ} (hδ : 0 < δ) (A : Fin (r + 1) → Fin (n + 1) → ℂ)
+    (k : ℕ) : ContDiff ℝ k (fun P : HSpace n => pnAct δ A P) := by
+  have hconj : ∀ ij : Fin (r + 1) × Fin (r + 1), ContDiff ℝ k (fun P : HSpace n => pnConj A P ij) :=
+    fun ij => ContDiff.sum fun a _ => ContDiff.sum fun b _ =>
+      (contDiff_const.mul (contDiff_apply ℝ ℂ (a, b))).mul contDiff_const
+  have hcl : ContDiff ℝ k (fun P : HSpace n => (p1b_posClamp δ (pnTr (pnConj A P)).re)⁻¹) :=
+    ((p1b_contDiff_posClamp δ k).comp (pn_contDiff_trConj_const A k)).inv fun P =>
+      (lt_of_lt_of_le (half_pos hδ) (p1b_half_le_posClamp hδ)).ne'
+  exact contDiff_pi.2 fun ij => (Complex.ofRealCLM.contDiff.comp hcl).mul (hconj ij)
+
+lemma pn_contDiff_projK {n : ℕ} (L : Fin 2 → Fin (n + 2) → ℂ) {δ : ℝ} (hδ : 0 < δ) (r : ℕ) :
+    ContDiff ℝ r (fun P : HSpace (n + 1) => pnAct δ (pnK L) P) :=
+  pn_contDiff_act_const hδ (pnK L) r
+
+/-- The projection `P ↦ K P K* / tr` onto `CP^1` (clamped). -/
+noncomputable def pnG {n : ℕ} (L : Fin 2 → Fin (n + 2) → ℂ) {δ : ℝ} (hδ : 0 < δ) :
+    C(HSpace (n + 1), HSpace 1) :=
+  ⟨fun P => pnAct δ (pnK L) P, (pn_contDiff_projK L hδ 0).continuous⟩
+
+/-- The block embedding as a continuous map. -/
+noncomputable def pnF (n : ℕ) : C(HSpace 1, HSpace (n + 1)) :=
+  ⟨pnEmb (n + 1), (pnEmb (n + 1)).continuous⟩
+
+section PnPointwise
+
+variable {n : ℕ} {L : Fin 2 → Fin (n + 2) → ℂ} {δ : ℝ} (hδ : 0 < δ) {z : Fin (n + 2) → ℂ}
+
+lemma pnHom_zero (hδone : δ ≤ 1) (hz : z ≠ 0) : pnHom L hδ (0, projPt z) = projPt z := by
+  have hv : pnVec (pnMt L 0) z = z := by
+    rw [pnMt_vec]; funext i; push_cast; ring
+  show pnAct δ (pnMt L 0) (projPt z) = projPt z
+  rw [pn_act_eq_of_le hδ _ hz (by
+    rw [pnTr_conj_projPt, Complex.ofReal_re, hv, div_self (pn_normSq_sum_pos hz).ne']
+    exact hδone), hv]
+
+lemma pnHom_mem (hd : pnDet L ≠ 0) {t : ℝ} (hz : z ≠ 0) (hK : pnVec (pnK L) z ≠ 0)
+    (hb : δ ≤ (pnTr (pnConj (pnMt L t) (projPt z))).re) : pnHom L hδ (t, projPt z) ∈ Pn (n + 1) := by
+  show pnAct δ (pnMt L t) (projPt z) ∈ Pn (n + 1)
+  rw [pn_act_eq_of_le hδ _ hz hb]
+  exact ⟨_, pnMt_vec_ne_zero hd t hK, rfl⟩
+
+lemma pnHom_one (hz : z ≠ 0) (hb1 : δ ≤ (pnTr (pnConj (pnMt L 1) (projPt z))).re)
+    (hb2 : δ ≤ (pnTr (pnConj (pnK L) (projPt z))).re) :
+    pnHom L hδ (1, projPt z) = pnF n (pnG L hδ (projPt z)) := by
+  have hv : pnVec (pnMt L 1) z = pnVec (pnB (n + 1)) (pnVec (pnK L) z) := by
+    rw [pnMt_vec]; funext i; push_cast; ring
+  show pnAct δ (pnMt L 1) (projPt z) = pnEmb (n + 1) (pnAct δ (pnK L) (projPt z))
+  rw [pn_act_eq_of_le hδ _ hz hb1, pn_act_eq_of_le hδ _ hz hb2, hv, pnEmb_projPt]
+
+lemma pnG_mem (hz : z ≠ 0) (hK : pnVec (pnK L) z ≠ 0)
+    (hb2 : δ ≤ (pnTr (pnConj (pnK L) (projPt z))).re) : pnG L hδ (projPt z) ∈ CP1 := by
+  show pnAct δ (pnK L) (projPt z) ∈ CP1
+  rw [pn_act_eq_of_le hδ _ hz hb2]
+  exact ⟨_, hK, rfl⟩
+
+end PnPointwise
+
+lemma pnF_mem {n : ℕ} {Q : HSpace 1} (hQ : Q ∈ CP1) : pnF n Q ∈ Pn (n + 1) := by
+  obtain ⟨w, hw, rfl⟩ := hQ
+  show pnEmb (n + 1) (projPt w) ∈ Pn (n + 1)
+  rw [pnEmb_projPt]
+  refine ⟨_, fun h0 => ?_, rfl⟩
+  have := pnVec_B_normSq (n := n) w
+  rw [h0] at this
+  simp only [Pi.zero_apply, map_zero, Finset.sum_const_zero] at this
+  exact (pn_normSq_sum_pos hw).ne' this.symm
+
+/-- A uniform lower bound for all the traces on the (compact) carrier. -/
+lemma pn_exists_delta {n : ℕ} {c : Chain 2 (HSpace (n + 1))} (hcX : ChainIn (Pn (n + 1)) c)
+    {L : Fin 2 → Fin (n + 2) → ℂ} (hd : pnDet L ≠ 0)
+    (hKz : ∀ z : Fin (n + 2) → ℂ, z ≠ 0 → projPt z ∈ OMA.HodgeChainAvoidance.carrier (j := 2) c →
+      pnVec (pnK L) z ≠ 0) :
+    ∃ δ : ℝ, 0 < δ ∧ δ ≤ 1 ∧
+      (∀ t ∈ Set.Icc (0 : ℝ) 1, ∀ z : Fin (n + 2) → ℂ, z ≠ 0 →
+        projPt z ∈ OMA.HodgeChainAvoidance.carrier (j := 2) c →
+        δ ≤ (pnTr (pnConj (pnMt L t) (projPt z))).re) ∧
+      (∀ z : Fin (n + 2) → ℂ, z ≠ 0 → projPt z ∈ OMA.HodgeChainAvoidance.carrier (j := 2) c →
+        δ ≤ (pnTr (pnConj (pnK L) (projPt z))).re) := by
+  have hCz : ∀ P ∈ OMA.HodgeChainAvoidance.carrier (j := 2) c,
+      ∃ z : Fin (n + 2) → ℂ, z ≠ 0 ∧ projPt z = P := by
+    rintro P ⟨⟨s, hs⟩, t, rfl⟩
+    exact hcX s (Finsupp.mem_support_iff.1 hs) t
+  have hφc : Continuous (fun p : ℝ × HSpace (n + 1) => (pnTr (pnConj (pnMt L p.1) p.2)).re) :=
+    (pn_contDiff_trConj 0 fun i a => pn_contDiff_Mt L i a 0).continuous
+  obtain ⟨δ₁, hδ₁, hδ₁le⟩ := pn_exists_lower
+    ((isCompact_Icc (a := (0 : ℝ)) (b := 1)).prod (pn_isCompact_carrier c)) hφc (by
+      rintro ⟨t, P⟩ ⟨-, hP⟩
+      obtain ⟨z, hz, rfl⟩ := hCz P hP
+      show 0 < (pnTr (pnConj (pnMt L t) (projPt z))).re
+      rw [pnTr_conj_projPt, Complex.ofReal_re]
+      exact div_pos (pn_normSq_sum_pos (pnMt_vec_ne_zero hd t (hKz z hz hP))) (pn_normSq_sum_pos hz))
+  have hψc : Continuous (fun P : HSpace (n + 1) => (pnTr (pnConj (pnK L) P)).re) :=
+    (pn_contDiff_trConj_const (pnK L) 0).continuous
+  obtain ⟨δ₂, hδ₂, hδ₂le⟩ := pn_exists_lower (pn_isCompact_carrier c) hψc (by
+    intro P hP
+    obtain ⟨z, hz, rfl⟩ := hCz P hP
+    show 0 < (pnTr (pnConj (pnK L) (projPt z))).re
+    rw [pnTr_conj_projPt, Complex.ofReal_re]
+    exact div_pos (pn_normSq_sum_pos (hKz z hz hP)) (pn_normSq_sum_pos hz))
+  refine ⟨min (min δ₁ δ₂) 1, lt_min (lt_min hδ₁ hδ₂) one_pos, min_le_right _ _,
+    fun t ht z _ hzC => ((min_le_left _ _).trans (min_le_left _ _)).trans (hδ₁le (t, projPt z) ⟨ht, hzC⟩),
+    fun z _ hzC => ((min_le_left _ _).trans (min_le_right _ _)).trans (hδ₂le (projPt z) hzC)⟩
+
+/-! ### Degree-2 de Rham injectivity on `CP^(n+1)` -/
+
+/-- Degree-2 de Rham injectivity on `CP^(n+1)`: a smooth 2-cycle on `Pn (n + 1)` whose
+Fubini-Study period vanishes bounds a smooth 3-chain in `Pn (n + 1)`. -/
+theorem dri_deg2_Pn {n : ℕ} {c : Chain 2 (HSpace (n + 1))} (hcX : ChainIn (Pn (n + 1)) c)
+    (hcS : IsSmoothChain c) (hcC : boundary 1 c = 0) (hper : period (pnFS (n + 1)) c = 0) :
+    ∃ b : Chain 3 (HSpace (n + 1)), ChainIn (Pn (n + 1)) b ∧ IsSmoothChain b ∧
+      boundary 2 b = c := by
+  have hCc := pn_chainIn_carrier c
+  have hCz : ∀ P ∈ OMA.HodgeChainAvoidance.carrier (j := 2) c,
+      ∃ z : Fin (n + 2) → ℂ, z ≠ 0 ∧ projPt z = P := by
+    rintro P ⟨⟨s, hs⟩, t, rfl⟩
+    exact hcX s (Finsupp.mem_support_iff.1 hs) t
+  obtain ⟨L, hd, hLz⟩ := pn_exists_centre (c := c) hcS
+  have hKz : ∀ z : Fin (n + 2) → ℂ, z ≠ 0 → projPt z ∈ OMA.HodgeChainAvoidance.carrier (j := 2) c →
+      pnVec (pnK L) z ≠ 0 := fun z hz hzC hK => hLz z hz hzC (pnK_vec_eq_zero hd hK)
+  obtain ⟨δ, hδ, hδone, hb1, hb2⟩ := pn_exists_delta hcX hd hKz
+  have hH0 : ∀ P ∈ OMA.HodgeChainAvoidance.carrier (j := 2) c,
+      homotopyAt (pnHom L hδ) 0 P = ContinuousMap.id _ P := by
+    intro P hP
+    obtain ⟨z, hz, rfl⟩ := hCz P hP
+    exact pnHom_zero hδ hδone hz
+  have hHt : ∀ t ∈ Set.Icc (0 : ℝ) 1, ∀ P ∈ OMA.HodgeChainAvoidance.carrier (j := 2) c,
+      pnHom L hδ (t, P) ∈ Pn (n + 1) := by
+    intro t ht P hP
+    obtain ⟨z, hz, rfl⟩ := hCz P hP
+    exact pnHom_mem hδ hd hz (hKz z hz hP) (hb1 t ht z hz hP)
+  have hH1 : ∀ P ∈ OMA.HodgeChainAvoidance.carrier (j := 2) c,
+      homotopyAt (pnHom L hδ) 1 P = (pnF n).comp (pnG L hδ) P := by
+    intro P hP
+    obtain ⟨z, hz, rfl⟩ := hCz P hP
+    exact pnHom_one hδ hz (hb1 1 ⟨zero_le_one, le_rfl⟩ z hz hP) (hb2 z hz hP)
+  have hg : ∀ P ∈ OMA.HodgeChainAvoidance.carrier (j := 2) c, pnG L hδ P ∈ CP1 := by
+    intro P hP
+    obtain ⟨z, hz, rfl⟩ := hCz P hP
+    exact pnG_mem hδ hz (hKz z hz hP) (hb2 z hz hP)
+  have hcy : IsCycle c := hcC
+  have hPr := boundary_prism_of_isCycle (pnHom L hδ) hcy
+  have h0 : pushChain (homotopyAt (pnHom L hδ) 0) c = c := by
+    rw [pn_pushChain_congr hH0 hCc, pushChain_id]
+  have h1 : pushChain (homotopyAt (pnHom L hδ) 1) c = pushChain (pnF n) (pushChain (pnG L hδ) c) := by
+    rw [pn_pushChain_congr hH1 hCc, pushChain_comp]
+  have hPrX : ChainIn (Pn (n + 1)) (prism (pnHom L hδ) c) := chainIn_prism _ hHt hCc
+  have hPrS : IsSmoothChain (prism (pnHom L hδ) c) := isSmoothChain_prism (pn_contDiff_hom L hδ) hcS
+  have hc1X : ChainIn CP1 (pushChain (pnG L hδ) c) := chainIn_pushChain _ (fun P hP => hg P hP) hCc
+  have hc1S : IsSmoothChain (pushChain (pnG L hδ) c) :=
+    isSmoothChain_pushChain (pn_contDiff_projK L hδ) hcS
+  have hc1C : boundary 1 (pushChain (pnG L hδ) c) = 0 := by rw [boundary_pushChain, hcC, map_zero]
+  have hper1 : period p1_omegaFS (pushChain (pnG L hδ) c) = 0 := by
+    have hs := pn_period_boundary2_eq_zero hPrX hPrS
+    rw [hPr, h1, h0, period_sub, hper, sub_zero] at hs
+    rw [← pn_period_emb (n := n) hc1S]
+    exact hs
+  obtain ⟨b₁, hb₁X, hb₁S, hb₁⟩ := dri_deg2_P1 hc1X hc1S hc1C hper1
+  refine ⟨pushChain (pnF n) b₁ - prism (pnHom L hδ) c,
+    cs_chainIn_sub (chainIn_pushChain _ (fun Q hQ => pnF_mem hQ) hb₁X) hPrX,
+    isSmoothChain_sub (isSmoothChain_pushChain (fun r => (pnEmb (n + 1)).contDiff) hb₁S) hPrS, ?_⟩
+  rw [map_sub, boundary_pushChain, hb₁, hPr, h1, h0, sub_sub_cancel]
+
+end PnDeg2
 
 end OMA.HodgeStokesBridge
