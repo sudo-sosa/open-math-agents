@@ -10496,6 +10496,2154 @@ theorem pn_deg2_bounds_iff {n : ℕ} {c : Chain 2 (HSpace (n + 1))} (hcX : Chain
 
 end ClosedAlongStokes
 
+/-! ## 4-Torus H_2(T^4) Span Theorem -/
+
+section T4TorusH2
+
+open scoped Topology
+
+/-! ### 1. 4-Torus and Universal Cover -/
+
+/-- The 4-torus `T^4 ⊆ (Fin 4 → ℂ)`. -/
+def t4_T4 : Set (Fin 4 → ℂ) :=
+  {z | ∀ i : Fin 4, ‖z i‖ = 1}
+
+/-- 1D universal covering map `x ↦ exp (2π i x)`. -/
+noncomputable def t4_exp1 : C(ℝ, ℂ) :=
+  ⟨fun x => Complex.exp ((2 * Real.pi * x : ℝ) * Complex.I), by
+    refine Complex.continuous_exp.comp ((Complex.continuous_ofReal.comp ?_).mul continuous_const)
+    exact continuous_const.mul continuous_id⟩
+
+/-- 4D universal covering map `ℝ^4 → T^4`. -/
+noncomputable def t4_exp4 : C(Fin 4 → ℝ, Fin 4 → ℂ) :=
+  ⟨fun x i => t4_exp1 (x i), by
+    refine continuous_pi fun i => t4_exp1.continuous.comp (continuous_apply i)⟩
+
+lemma t4t_exp1_mem (x : ℝ) : ‖t4_exp1 x‖ = 1 :=
+  Complex.norm_exp_ofReal_mul_I _
+
+lemma t4_exp4_mem (x : Fin 4 → ℝ) : t4_exp4 x ∈ t4_T4 := fun i =>
+  t4t_exp1_mem (x i)
+
+lemma t4t_exp1_contDiff (r : ℕ) : ContDiff ℝ r t4_exp1 := by
+  have h1 : ContDiff ℝ r (fun x : ℝ => 2 * Real.pi * x) :=
+    contDiff_const.mul contDiff_id
+  exact Complex.contDiff_exp.comp ((Complex.ofRealCLM.contDiff.comp h1).mul contDiff_const)
+
+lemma t4_exp4_contDiff (r : ℕ) : ContDiff ℝ r t4_exp4 := by
+  rw [contDiff_pi]
+  intro i
+  exact (t4t_exp1_contDiff r).comp (contDiff_apply ℝ ℝ i)
+
+lemma t4t_exp1_add_int (x : ℝ) (m : ℤ) : t4_exp1 (x + m) = t4_exp1 x := by
+  change Complex.exp ((2 * Real.pi * (x + m) : ℝ) * Complex.I) =
+    Complex.exp ((2 * Real.pi * x : ℝ) * Complex.I)
+  have hlin : ((2 * Real.pi * (x + m) : ℝ) : ℂ) * Complex.I =
+      ((2 * Real.pi * x : ℝ) : ℂ) * Complex.I + (m : ℤ) * (2 * Real.pi * Complex.I) := by
+    push_cast
+    ring
+  rw [hlin, Complex.exp_add, Complex.exp_int_mul_two_pi_mul_I, mul_one]
+
+lemma t4_exp4_add_int (x : Fin 4 → ℝ) (m : Fin 4 → ℤ) :
+    t4_exp4 (fun i => x i + m i) = t4_exp4 x := by
+  funext i
+  exact t4t_exp1_add_int (x i) (m i)
+
+lemma t4t_exp1_eq_iff (x y : ℝ) : t4_exp1 x = t4_exp1 y ↔ ∃ m : ℤ, x - y = m := by
+  constructor
+  · intro h
+    change Complex.exp ((2 * Real.pi * x : ℝ) * Complex.I) =
+      Complex.exp ((2 * Real.pi * y : ℝ) * Complex.I) at h
+    rw [Complex.exp_eq_exp_iff_exists_int] at h
+    obtain ⟨m, hm⟩ := h
+    refine ⟨m, ?_⟩
+    have hre := congrArg Complex.re (congrArg (· * (-Complex.I)) hm)
+    simp only [mul_assoc, add_mul] at hre
+    have hpi : 0 < 2 * Real.pi := by positivity
+    have h1 : 2 * Real.pi * x = 2 * Real.pi * y + (m : ℝ) * (2 * Real.pi) := by
+      simpa [Complex.ofReal_re, Complex.intCast_re, mul_comm, mul_assoc] using hre
+    nlinarith
+  · rintro ⟨m, hm⟩
+    have hxy : x = y + m := by linarith
+    rw [hxy]
+    exact t4t_exp1_add_int y m
+
+lemma t4t_exp4_eq_iff (x y : Fin 4 → ℝ) :
+    t4_exp4 x = t4_exp4 y ↔ ∃ m : Fin 4 → ℤ, ∀ i, x i - y i = m i := by
+  constructor
+  · intro h
+    have hi : ∀ i : Fin 4, ∃ m : ℤ, x i - y i = m := fun i =>
+      (t4t_exp1_eq_iff (x i) (y i)).mp (congrFun h i)
+    exact ⟨fun i => Classical.choose (hi i), fun i => Classical.choose_spec (hi i)⟩
+  · rintro ⟨m, hm⟩
+    have hxy : x = fun i => y i + m i := by
+      funext i
+      linarith [hm i]
+    rw [hxy]
+    exact t4_exp4_add_int y m
+
+/-! ### 2. Affine Simplices in R^4 and Standard 2-Tori -/
+
+/-- Affine `k`-simplex in `Fin 4 → ℝ` spanned by vertices `v : Fin (k + 1) → (Fin 4 → ℝ)`. -/
+noncomputable def t4_affSimplex {k : ℕ} (v : Fin (k + 1) → (Fin 4 → ℝ)) :
+    Simplex k (Fin 4 → ℝ) :=
+  ⟨fun t => ∑ j : Fin (k + 1), t.val j • v j, by
+    refine continuous_finsetSum _ fun j _ => ?_
+    exact ((continuous_apply j).comp continuous_subtype_val).smul continuous_const⟩
+
+lemma t4t_affSimplex_apply {k : ℕ} (v : Fin (k + 1) → (Fin 4 → ℝ)) (t : BarySimplex k) :
+    t4_affSimplex v t = ∑ j : Fin (k + 1), t.val j • v j := rfl
+
+lemma t4t_affSimplex_vertex {k : ℕ} (v : Fin (k + 1) → (Fin 4 → ℝ)) (j : Fin (k + 1)) :
+    t4_affSimplex v (_root_.stdSimplex.vertex j) = v j := by
+  rw [t4t_affSimplex_apply]
+  change ∑ l : Fin (k + 1), ((Pi.single j (1 : ℝ) : Fin (k + 1) → ℝ) l) • v l = v j
+  simp
+
+lemma t4_affSimplex_isSmooth {k : ℕ} (v : Fin (k + 1) → (Fin 4 → ℝ)) :
+    IsSmoothSimplex (t4_affSimplex v) := by
+  refine ⟨fun u => (1 - ∑ j : Fin k, u j) • v 0 + ∑ j : Fin k, u j • v j.succ, ?_, ?_⟩
+  · intro 
+    refine ((contDiff_const.sub (ContDiff.sum fun j _ => contDiff_apply ℝ ℝ j)).smul
+      contDiff_const).add ?_
+    exact ContDiff.sum fun j _ => (contDiff_apply ℝ ℝ j).smul contDiff_const
+  · intro t
+    have ht := t.property.2
+    rw [Fin.sum_univ_succ] at ht
+    have h0 : 1 - ∑ j : Fin k, t.val j.succ = t.val 0 := by linarith
+    dsimp only
+    rw [h0, t4t_affSimplex_apply, Fin.sum_univ_succ]
+
+lemma t4_simplexFace_affSimplex {k : ℕ} (v : Fin (k + 2) → (Fin 4 → ℝ)) (i : Fin (k + 2)) :
+    simplexFace (t4_affSimplex v) i = t4_affSimplex (v ∘ i.succAbove) := by
+  ext t a
+  simp only [simplexFace, ContinuousMap.comp_apply, ContinuousMap.coe_mk, t4t_affSimplex_apply,
+    Finset.sum_apply, Pi.smul_apply, smul_eq_mul]
+  have hmap : ∀ c : Fin (k + 2),
+      (_root_.stdSimplex.map i.succAbove t).val c =
+        ∑ j : Fin (k + 1) with i.succAbove j = c, t.val j := fun c => by
+    change (FunOnFinite.linearMap ℝ ℝ i.succAbove t.val) c = _
+    rw [FunOnFinite.linearMap_apply_apply]
+  simp_rw [hmap, Finset.sum_mul]
+  have hcongr : ∑ c : Fin (k + 2), ∑ j : Fin (k + 1) with i.succAbove j = c, t.val j * v c a =
+      ∑ c : Fin (k + 2), ∑ j : Fin (k + 1) with i.succAbove j = c,
+        t.val j * v (i.succAbove j) a := by
+    refine Finset.sum_congr rfl fun c _ => Finset.sum_congr rfl fun j hj => ?_
+    rw [(Finset.mem_filter.mp hj).2]
+  rw [hcongr]
+  exact Finset.sum_fiberwise Finset.univ i.succAbove
+    (fun j => t.val j * v (i.succAbove j) a)
+
+/-- Realize a vertex chain in `Fin 4 → ℝ` as a singular chain. -/
+noncomputable def t4_realize {k : ℕ} :
+    VChain (Fin 4 → ℝ) k →ₗ[ℚ] Chain k (Fin 4 → ℝ) :=
+  Finsupp.lmapDomain ℚ ℚ t4_affSimplex
+
+lemma t4t_realize_single {k : ℕ} (v : Fin (k + 1) → (Fin 4 → ℝ)) (q : ℚ) :
+    t4_realize (Finsupp.single v q) = Finsupp.single (t4_affSimplex v) q := by
+  simp [t4_realize]
+
+lemma t4t_isSmoothChain_realize {k : ℕ} (c : VChain (Fin 4 → ℝ) k) :
+    IsSmoothChain (t4_realize c) := by
+  induction c using Finsupp.induction_linear with
+  | zero => exact isSmoothChain_zero
+  | add a b ha hb => rw [map_add]; exact isSmoothChain_add ha hb
+  | single v q => rw [t4t_realize_single]; exact isSmoothChain_single (t4_affSimplex_isSmooth v) q
+
+theorem t4_boundary_realize {k : ℕ} (c : VChain (Fin 4 → ℝ) (k + 1)) :
+    boundary k (t4_realize c) = t4_realize (vboundary (Fin 4 → ℝ) k c) := by
+  induction c using Finsupp.induction_linear with
+  | zero => simp
+  | add a b ha hb => simp only [map_add, ha, hb]
+  | single v q =>
+    rw [t4t_realize_single, single_eq_smul (t4_affSimplex v) q, single_eq_smul v q,
+      map_smul, map_smul, map_smul]
+    congr 1
+    rw [boundary, Finsupp.linearCombination_single, one_smul, vboundary_single, map_sum]
+    refine Finset.sum_congr rfl fun i _ => ?_
+    rw [t4t_realize_single, t4_simplexFace_affSimplex, one_mul]
+
+/-- Standard 2-torus chain in `ℝ^4` for directions `a, b : Fin 4`. -/
+noncomputable def t4_torusR (a b : Fin 4) : Chain 2 (Fin 4 → ℝ) :=
+  t4_realize
+    (Finsupp.single ![0, Pi.single a (1 : ℝ), Pi.single a (1 : ℝ) + Pi.single b (1 : ℝ)] 1 -
+      Finsupp.single ![0, Pi.single b (1 : ℝ), Pi.single a (1 : ℝ) + Pi.single b (1 : ℝ)] 1)
+
+/-- Standard 2-torus cycle in `T^4` for directions `a, b : Fin 4`. -/
+noncomputable def t4_torusCycle (a b : Fin 4) : Chain 2 (Fin 4 → ℂ) :=
+  pushChain t4_exp4 (t4_torusR a b)
+
+theorem t4_torusCycle_chainIn (a b : Fin 4) : ChainIn t4_T4 (t4_torusCycle a b) :=
+  chainIn_pushChain t4_exp4 (fun x _ => t4_exp4_mem x) (fun _ _ _ => Set.mem_univ _)
+
+theorem t4_torusCycle_isSmoothChain (a b : Fin 4) : IsSmoothChain (t4_torusCycle a b) :=
+  isSmoothChain_pushChain t4_exp4_contDiff (t4t_isSmoothChain_realize _)
+
+lemma t4t_exp4_affSimplex_add_int {k : ℕ} (v : Fin (k + 1) → (Fin 4 → ℝ)) (m : Fin 4 → ℤ) :
+    pushSimplex t4_exp4 (t4_affSimplex (fun j i => v j i + m i)) =
+      pushSimplex t4_exp4 (t4_affSimplex v) := by
+  ext t i
+  simp only [pushSimplex, ContinuousMap.comp_apply, t4_exp4, ContinuousMap.coe_mk,
+    t4t_affSimplex_apply, Finset.sum_apply, Pi.smul_apply, smul_eq_mul]
+  have hsum : (∑ j : Fin (k + 1), t.val j * (v j i + m i)) =
+      (∑ j : Fin (k + 1), t.val j * v j i) + (m i : ℝ) := by
+    simp only [mul_add, Finset.sum_add_distrib, ← Finset.sum_mul, t.property.2, one_mul]
+  rw [hsum]
+  exact t4t_exp1_add_int _ (m i)
+
+theorem t4_torusCycle_isCycle (a b : Fin 4) : boundary 1 (t4_torusCycle a b) = 0 := by
+  unfold t4_torusCycle t4_torusR
+  rw [boundary_pushChain, t4_boundary_realize, map_sub, vboundary_single, vboundary_single]
+  rw [Fin.sum_univ_three, Fin.sum_univ_three]
+  simp only [Fin.val_zero, pow_zero, mul_one, Fin.val_one, pow_one, mul_neg, Fin.val_two]
+  norm_num only
+  simp only [Finsupp.single_neg, map_add, map_sub, map_neg, pushChain_single, t4t_realize_single]
+  have h0a : pushSimplex t4_exp4
+      (t4_affSimplex (![0, (Pi.single a (1 : ℝ) : Fin 4 → ℝ),
+        (Pi.single a (1 : ℝ) : Fin 4 → ℝ) + (Pi.single b (1 : ℝ) : Fin 4 → ℝ)] ∘
+        (0 : Fin 3).succAbove)) =
+      pushSimplex t4_exp4
+        (t4_affSimplex (![0, (Pi.single b (1 : ℝ) : Fin 4 → ℝ),
+          (Pi.single a (1 : ℝ) : Fin 4 → ℝ) + (Pi.single b (1 : ℝ) : Fin 4 → ℝ)] ∘
+          (2 : Fin 3).succAbove)) := by
+    have h1 : (![0, (Pi.single a (1 : ℝ) : Fin 4 → ℝ),
+        (Pi.single a (1 : ℝ) : Fin 4 → ℝ) + (Pi.single b (1 : ℝ) : Fin 4 → ℝ)] ∘
+        (0 : Fin 3).succAbove) =
+        fun j i => (![0, (Pi.single b (1 : ℝ) : Fin 4 → ℝ),
+          (Pi.single a (1 : ℝ) : Fin 4 → ℝ) + (Pi.single b (1 : ℝ) : Fin 4 → ℝ)] ∘
+          (2 : Fin 3).succAbove) j i + ((Pi.single a (1 : ℤ) : Fin 4 → ℤ) i : ℝ) := by
+      funext j i
+      fin_cases j
+      · simp [Fin.succAbove, Pi.single_apply]
+      · simp [Fin.succAbove, Pi.single_apply]
+        ring
+    rw [h1]
+    exact t4t_exp4_affSimplex_add_int _ _
+  have h0b : pushSimplex t4_exp4
+      (t4_affSimplex (![0, (Pi.single b (1 : ℝ) : Fin 4 → ℝ),
+        (Pi.single a (1 : ℝ) : Fin 4 → ℝ) + (Pi.single b (1 : ℝ) : Fin 4 → ℝ)] ∘
+        (0 : Fin 3).succAbove)) =
+      pushSimplex t4_exp4
+        (t4_affSimplex (![0, (Pi.single a (1 : ℝ) : Fin 4 → ℝ),
+          (Pi.single a (1 : ℝ) : Fin 4 → ℝ) + (Pi.single b (1 : ℝ) : Fin 4 → ℝ)] ∘
+          (2 : Fin 3).succAbove)) := by
+    have h1 : (![0, (Pi.single b (1 : ℝ) : Fin 4 → ℝ),
+        (Pi.single a (1 : ℝ) : Fin 4 → ℝ) + (Pi.single b (1 : ℝ) : Fin 4 → ℝ)] ∘
+        (0 : Fin 3).succAbove) =
+        fun j i => (![0, (Pi.single a (1 : ℝ) : Fin 4 → ℝ),
+          (Pi.single a (1 : ℝ) : Fin 4 → ℝ) + (Pi.single b (1 : ℝ) : Fin 4 → ℝ)] ∘
+          (2 : Fin 3).succAbove) j i + ((Pi.single b (1 : ℤ) : Fin 4 → ℤ) i : ℝ) := by
+      funext j i
+      fin_cases j
+      · simp [Fin.succAbove, Pi.single_apply]
+      · simp [Fin.succAbove, Pi.single_apply]
+    rw [h1]
+    exact t4t_exp4_affSimplex_add_int _ _
+  have hmid : (![0, (Pi.single a (1 : ℝ) : Fin 4 → ℝ),
+      (Pi.single a (1 : ℝ) : Fin 4 → ℝ) + (Pi.single b (1 : ℝ) : Fin 4 → ℝ)] ∘
+      (1 : Fin 3).succAbove) =
+      (![0, (Pi.single b (1 : ℝ) : Fin 4 → ℝ),
+        (Pi.single a (1 : ℝ) : Fin 4 → ℝ) + (Pi.single b (1 : ℝ) : Fin 4 → ℝ)] ∘
+        (1 : Fin 3).succAbove) := by
+    funext j
+    fin_cases j <;> simp [Fin.succAbove]
+  rw [h0a, h0b, hmid]
+  abel
+
+/-! ### 3. Smooth Simplex Angle Lift and Homotopy to Affine Chains -/
+
+lemma t4t_hasFDerivAt_intervalIntegral {k : ℕ} (F : ℝ × Param k → ℝ)
+    (hF : ∀ m : ℕ, ContDiff ℝ m F) (u₀ : Param k) :
+    HasFDerivAt (fun u : Param k => ∫ x in (0 : ℝ)..1, F (x, u))
+      (∫ x in (0 : ℝ)..1, (fderiv ℝ F (x, u₀)).comp (ContinuousLinearMap.inr ℝ ℝ (Param k))) u₀ := by
+  let dF : Param k → ℝ → Param k →L[ℝ] ℝ := fun u x =>
+    (fderiv ℝ F (x, u)).comp (ContinuousLinearMap.inr ℝ ℝ (Param k))
+  have hfd_cont : Continuous (fderiv ℝ F) :=
+    ((hF 1).fderiv_right (m := (0 : ℕ)) (by simp)).continuous
+  have hdF_cont : Continuous (fun p : ℝ × Param k => dF p.2 p.1) :=
+    hfd_cont.clm_comp continuous_const
+  let K : Set (ℝ × Param k) := Set.Icc (0 : ℝ) 1 ×ˢ Metric.closedBall u₀ 1
+  have hK_cp : IsCompact K := isCompact_Icc.prod (isCompact_closedBall u₀ 1)
+  have hK_ne : K.Nonempty := ⟨(0, u₀), ⟨le_rfl, zero_le_one⟩, Metric.mem_closedBall_self zero_le_one⟩
+  obtain ⟨pM, _, hpM⟩ := hK_cp.exists_isMaxOn hK_ne hdF_cont.norm.continuousOn
+  obtain ⟨M, hM⟩ : ∃ M : ℝ, ∀ p ∈ K, ‖dF p.2 p.1‖ ≤ M := ⟨_, fun p hp => hpM hp⟩
+  have hF_meas : ∀ᶠ u in 𝓝 u₀, AEStronglyMeasurable (fun x => F (x, u))
+      (volume.restrict (Set.uIoc 0 1)) :=
+    Filter.Eventually.of_forall fun u =>
+      ((hF 0).continuous.comp (continuous_id.prodMk continuous_const)).aestronglyMeasurable
+  have hF_int : IntervalIntegrable (fun x => F (x, u₀)) volume 0 1 :=
+    ((hF 0).continuous.comp (continuous_id.prodMk continuous_const)).intervalIntegrable 0 1
+  have hdF_meas : AEStronglyMeasurable (fun x => dF u₀ x) (volume.restrict (Set.uIoc 0 1)) :=
+    (hdF_cont.comp (continuous_id.prodMk continuous_const)).aestronglyMeasurable
+  have h_bound : ∀ᵐ x ∂volume.restrict (Set.uIoc 0 1),
+      ∀ u ∈ Metric.closedBall u₀ 1, ‖dF u x‖ ≤ M := by
+    rw [ae_restrict_iff' measurableSet_uIoc]
+    refine ae_of_all _ fun x hx u hu => ?_
+    have hx01 : x ∈ Set.Icc (0 : ℝ) 1 := by
+      rw [Set.uIoc_of_le zero_le_one] at hx
+      exact ⟨hx.1.le, hx.2⟩
+    exact hM (x, u) (Set.mk_mem_prod hx01 hu)
+  have h_diff : ∀ᵐ x ∂volume.restrict (Set.uIoc 0 1),
+      ∀ u ∈ Metric.closedBall u₀ 1, HasFDerivAt (fun u' => F (x, u')) (dF u x) u := by
+    refine ae_of_all _ fun x u _ => ?_
+    have hFd : HasFDerivAt F (fderiv ℝ F (x, u)) (x, u) :=
+      ((hF 1).differentiable one_ne_zero (x, u)).hasFDerivAt
+    have hin : HasFDerivAt (fun u' : Param k => (x, u'))
+        (ContinuousLinearMap.inr ℝ ℝ (Param k)) u :=
+      (hasFDerivAt_const x u).prodMk (hasFDerivAt_id u)
+    exact hFd.comp u hin
+  exact hasFDerivAt_integral_of_dominated_of_fderiv_le''
+    (F := fun u x => F (x, u)) (F' := dF)
+    (Metric.closedBall_mem_nhds u₀ zero_lt_one) hF_meas hF_int hdF_meas h_bound
+    intervalIntegrable_const h_diff
+
+lemma t4t_contDiff_intervalIntegral :
+    ∀ (r : ℕ) {k : ℕ} (F : ℝ × Param k → ℝ), (∀ m : ℕ, ContDiff ℝ m F) →
+      ContDiff ℝ r (fun u : Param k => ∫ x in (0 : ℝ)..1, F (x, u))
+  | 0, k, F, hF => by
+    simp only [Nat.cast_zero, contDiff_zero]
+    have hunc : Continuous (Function.uncurry (fun (u : Param k) (x : ℝ) => F (x, u))) :=
+      (hF 0).continuous.comp (continuous_snd.prodMk continuous_fst)
+    exact intervalIntegral.continuous_parametric_intervalIntegral_of_continuous' hunc 0 1
+  | r + 1, k, F, hF => by
+    rw [show ((r + 1 : ℕ) : WithTop ℕ∞) = (r : WithTop ℕ∞) + 1 from rfl,
+      contDiff_succ_iff_fderiv_apply]
+    have hfd_cont : Continuous (fderiv ℝ F) :=
+      ((hF 1).fderiv_right (m := (0 : ℕ)) (by simp)).continuous
+    have hdF_cont : Continuous (fun p : ℝ × Param k =>
+        (fderiv ℝ F p).comp (ContinuousLinearMap.inr ℝ ℝ (Param k))) :=
+      hfd_cont.clm_comp continuous_const
+    refine ⟨fun u => (t4t_hasFDerivAt_intervalIntegral F hF u).differentiableAt,
+      fun h => by simp at h, fun w => ?_⟩
+    have heq : (fun u : Param k => fderiv ℝ (fun u' => ∫ x in (0 : ℝ)..1, F (x, u')) u w) =
+        fun u => ∫ x in (0 : ℝ)..1, fderiv ℝ F (x, u) ((0 : ℝ), w) := by
+      funext u
+      rw [(t4t_hasFDerivAt_intervalIntegral F hF u).fderiv]
+      have hint : IntervalIntegrable (fun x =>
+          (fderiv ℝ F (x, u)).comp (ContinuousLinearMap.inr ℝ ℝ (Param k))) volume 0 1 :=
+        (hdF_cont.comp (continuous_id.prodMk continuous_const)).intervalIntegrable 0 1
+      have hL := (ContinuousLinearMap.apply ℝ ℝ w).intervalIntegral_comp_comm hint
+      simpa using hL.symm
+    rw [heq]
+    refine t4t_contDiff_intervalIntegral r (fun p : ℝ × Param k => fderiv ℝ F p ((0 : ℝ), w)) ?_
+    intro m
+    exact ((hF (m + 1)).fderiv_right (m := (m : ℕ)) (by simp)).clm_apply contDiff_const
+
+lemma t4t_angle_lift_1d {γ : ℝ → ℂ} (hγ_cd : ∀ r : ℕ, ContDiff ℝ r γ)
+    (hγ_norm : ∀ τ ∈ Set.Icc (0 : ℝ) 1, ‖γ τ‖ = 1) :
+    Complex.exp (((Complex.arg (γ 0) +
+      ∫ x in (0 : ℝ)..1, (deriv γ x * star (γ x)).im /
+        p1_posClamp (1 / 2) (Complex.normSq (γ x))) : ℝ) * Complex.I) = γ 1 := by
+  have hhalf : (0 : ℝ) < 1 / 2 := by norm_num
+  let integrand : ℝ → ℝ := fun x =>
+    (deriv γ x * star (γ x)).im / p1_posClamp (1 / 2) (Complex.normSq (γ x))
+  have hint_cd : ∀ r : ℕ, ContDiff ℝ r integrand := fun r => by
+    have hd : ContDiff ℝ r (deriv γ) := (hγ_cd (r + 1)).deriv'
+    have hst : ContDiff ℝ r (fun x => star (γ x)) := Complex.conjCLE.contDiff.comp (hγ_cd r)
+    have hnum : ContDiff ℝ r (fun x => (deriv γ x * star (γ x)).im) :=
+      Complex.imCLM.contDiff.comp (hd.mul hst)
+    have hden : ContDiff ℝ r (fun x => p1_posClamp (1 / 2) (Complex.normSq (γ x))) :=
+      (p1_contDiff_posClamp hhalf r).comp ((p1a_contDiff_normSq r).comp (hγ_cd r))
+    have hne : ∀ x, p1_posClamp (1 / 2) (Complex.normSq (γ x)) ≠ 0 := fun x =>
+      (lt_of_lt_of_le (by norm_num) (p1_posClamp_pos hhalf _)).ne'
+    exact hnum.div hden hne
+  have hint_cont : Continuous integrand := (hint_cd 0).continuous
+  let θ : ℝ → ℝ := fun u => Complex.arg (γ 0) + ∫ x in (0 : ℝ)..u, integrand x
+  have hθ_hasDeriv : ∀ u : ℝ, HasDerivAt θ (integrand u) u := fun u => by
+    have h := intervalIntegral.integral_hasDerivAt_right
+      (hint_cont.intervalIntegrable 0 u) (hint_cont.stronglyMeasurableAtFilter _ _)
+      hint_cont.continuousAt
+    simpa [θ] using h.const_add (Complex.arg (γ 0))
+  let φ : ℝ → ℂ := fun u => γ u * Complex.exp (-((θ u : ℂ) * Complex.I))
+  have hφ_zero : φ 0 = 1 := by
+    have hθ0 : θ 0 = Complex.arg (γ 0) := by simp [θ]
+    have hn0 : ‖γ 0‖ = 1 := hγ_norm 0 ⟨le_rfl, zero_le_one⟩
+    have hexp0 : Complex.exp ((θ 0 : ℂ) * Complex.I) = γ 0 := by
+      rw [hθ0]
+      have h := Complex.norm_mul_exp_arg_mul_I (γ 0)
+      rw [hn0] at h
+      simpa using h
+    dsimp only [φ]
+    conv_lhs => rw [← hexp0]
+    rw [← Complex.exp_add]
+    simp
+  have hφ_deriv : ∀ u ∈ Set.Icc (0 : ℝ) 1, HasDerivAt φ 0 u := fun u hu => by
+    have hN_const : EqOn (fun x : ℝ => Complex.normSq (γ x)) (fun _ => (1 : ℝ)) (Set.Icc 0 1) := by
+      intro x hx
+      dsimp only
+      rw [Complex.normSq_eq_norm_sq, hγ_norm x hx, one_pow]
+    have hγ_d : HasDerivAt γ (deriv γ u) u := ((hγ_cd 1).differentiable one_ne_zero u).hasDerivAt
+    have hre_d : HasDerivAt (fun x => (γ x).re) (deriv γ u).re u :=
+      Complex.reCLM.hasFDerivAt.comp_hasDerivAt u hγ_d
+    have him_d : HasDerivAt (fun x => (γ x).im) (deriv γ u).im u :=
+      Complex.imCLM.hasFDerivAt.comp_hasDerivAt u hγ_d
+    have hns_d : HasDerivWithinAt (fun x => Complex.normSq (γ x))
+        ((deriv γ u).re * (γ u).re + (γ u).re * (deriv γ u).re +
+          ((deriv γ u).im * (γ u).im + (γ u).im * (deriv γ u).im)) (Set.Icc 0 1) u := by
+      have hsq := (hre_d.mul hre_d).add (him_d.mul him_d)
+      have hns_eq : (fun x => Complex.normSq (γ x)) =
+          fun x => (γ x).re * (γ x).re + (γ x).im * (γ x).im := by
+        funext x; simp [Complex.normSq_apply]
+      rw [hns_eq]
+      exact hsq.hasDerivWithinAt
+    have h1_d : HasDerivWithinAt (fun _ : ℝ => (1 : ℝ)) 0 (Set.Icc 0 1) u :=
+      hasDerivWithinAt_const u (Set.Icc 0 1) (1 : ℝ)
+    have hre_zero_sum : (deriv γ u).re * (γ u).re + (γ u).re * (deriv γ u).re +
+        ((deriv γ u).im * (γ u).im + (γ u).im * (deriv γ u).im) = 0 := by
+      have hd1 := hns_d.derivWithin (uniqueDiffOn_Icc zero_lt_one u hu)
+      have hd2 := h1_d.derivWithin (uniqueDiffOn_Icc zero_lt_one u hu)
+      have hdw : derivWithin (fun x => Complex.normSq (γ x)) (Set.Icc 0 1) u =
+          derivWithin (fun _ : ℝ => (1 : ℝ)) (Set.Icc 0 1) u :=
+        derivWithin_congr hN_const (hN_const hu)
+      rw [← hd1, hdw, hd2]
+    have hre_zero : (deriv γ u * star (γ u)).re = 0 := by
+      simp only [Complex.mul_re, Complex.star_def, Complex.conj_re, Complex.conj_im, mul_neg,
+        sub_neg_eq_add]
+      linarith
+    have hns1 : Complex.normSq (γ u) = 1 := hN_const hu
+    have hint_u : integrand u = (deriv γ u * star (γ u)).im := by
+      dsimp only [integrand]
+      rw [hns1, p1_posClamp_eq hhalf 1 (by norm_num), div_one]
+    have hprod_eq : deriv γ u * star (γ u) = (integrand u : ℂ) * Complex.I := by
+      apply Complex.ext
+      · rw [hre_zero]; simp
+      · rw [hint_u]; simp
+    have hstar_mul : star (γ u) * γ u = 1 := by
+      apply Complex.ext
+      · simp only [Complex.mul_re, Complex.star_def, Complex.conj_re, Complex.conj_im, neg_mul,
+          sub_neg_eq_add, Complex.one_re]
+        simpa [Complex.normSq_apply, mul_comm] using hns1
+      · simp only [Complex.mul_im, Complex.star_def, Complex.conj_re, Complex.conj_im, neg_mul,
+          Complex.one_im]
+        ring
+    have hderiv_γ_u : deriv γ u = γ u * ((integrand u : ℂ) * Complex.I) := by
+      calc
+        deriv γ u = deriv γ u * (1 : ℂ) := (mul_one _).symm
+        _ = deriv γ u * (star (γ u) * γ u) := by rw [hstar_mul]
+        _ = (deriv γ u * star (γ u)) * γ u := (mul_assoc _ _ _).symm
+        _ = ((integrand u : ℂ) * Complex.I) * γ u := by rw [hprod_eq]
+        _ = γ u * ((integrand u : ℂ) * Complex.I) := mul_comm _ _
+    have hexp_d : HasDerivAt (fun x => Complex.exp (-((θ x : ℂ) * Complex.I)))
+        (Complex.exp (-((θ u : ℂ) * Complex.I)) * (-((integrand u : ℂ) * Complex.I))) u := by
+      have h1 : HasDerivAt (fun x => -((θ x : ℂ) * Complex.I)) (-((integrand u : ℂ) * Complex.I)) u :=
+        ((hθ_hasDeriv u).ofReal_comp.mul_const Complex.I).neg
+      exact h1.cexp
+    have hmul_d : HasDerivAt φ
+        (deriv γ u * Complex.exp (-((θ u : ℂ) * Complex.I)) +
+          γ u * (Complex.exp (-((θ u : ℂ) * Complex.I)) * (-((integrand u : ℂ) * Complex.I)))) u :=
+      hγ_d.mul hexp_d
+    convert hmul_d using 1
+    rw [hderiv_γ_u]
+    ring
+  have hφ_diff : DifferentiableOn ℝ φ (Set.Icc 0 1) := fun u hu =>
+    (hφ_deriv u hu).differentiableAt.differentiableWithinAt
+  have hφ_fderiv : ∀ u ∈ Set.Icc (0 : ℝ) 1, fderivWithin ℝ φ (Set.Icc 0 1) u = 0 := fun u hu => by
+    rw [(hφ_deriv u hu).differentiableAt.fderivWithin (uniqueDiffOn_Icc zero_lt_one u hu),
+      (hφ_deriv u hu).hasFDerivAt.fderiv]
+    simp
+  have hφ_eq_one : φ 1 = 1 := by
+    have h := (convex_Icc (0 : ℝ) 1).is_const_of_fderivWithin_eq_zero hφ_diff hφ_fderiv
+      ⟨zero_le_one, le_rfl⟩ ⟨le_rfl, zero_le_one⟩
+    exact h.trans hφ_zero
+  calc
+    Complex.exp (((θ 1 : ℝ) : ℂ) * Complex.I)
+        = 1 * Complex.exp ((θ 1 : ℂ) * Complex.I) := (one_mul _).symm
+    _ = φ 1 * Complex.exp ((θ 1 : ℂ) * Complex.I) := by rw [hφ_eq_one]
+    _ = γ 1 * (Complex.exp (-((θ 1 : ℂ) * Complex.I)) * Complex.exp ((θ 1 : ℂ) * Complex.I)) :=
+          mul_assoc _ _ _
+    _ = γ 1 := by rw [← Complex.exp_add]; simp
+
+lemma t4t_angle_lift_simplex1 {k : ℕ} {s : Simplex k ℂ} (hsS : IsSmoothSimplex s)
+    (hs1 : ∀ t, ‖s t‖ = 1) :
+    ∃ φ : Param k → ℝ, (∀ r : ℕ, ContDiff ℝ r φ) ∧
+      ∀ t : BarySimplex k, t4_exp1 (φ (fun i => t.val i.succ)) = s t := by
+  obtain ⟨g, hg, hgs⟩ := hsS
+  have hhalf : (0 : ℝ) < 1 / 2 := by norm_num
+  let F : ℝ × Param k → ℝ := fun p =>
+    (fderiv ℝ g (p.1 • p.2) p.2 * star (g (p.1 • p.2))).im /
+      p1_posClamp (1 / 2) (Complex.normSq (g (p.1 • p.2)))
+  have hF_cd : ∀ m : ℕ, ContDiff ℝ m F := fun m => by
+    have hsm : ContDiff ℝ m (fun p : ℝ × Param k => p.1 • p.2) :=
+      contDiff_fst.smul contDiff_snd
+    have hfd : ContDiff ℝ m (fun p : ℝ × Param k => fderiv ℝ g (p.1 • p.2) p.2) :=
+      (((hg (m + 1)).fderiv_right (m := (m : ℕ)) (by simp)).comp hsm).clm_apply contDiff_snd
+    have hst : ContDiff ℝ m (fun p : ℝ × Param k => star (g (p.1 • p.2))) :=
+      Complex.conjCLE.contDiff.comp ((hg m).comp hsm)
+    have hnum : ContDiff ℝ m (fun p : ℝ × Param k =>
+        (fderiv ℝ g (p.1 • p.2) p.2 * star (g (p.1 • p.2))).im) :=
+      Complex.imCLM.contDiff.comp (hfd.mul hst)
+    have hden : ContDiff ℝ m (fun p : ℝ × Param k =>
+        p1_posClamp (1 / 2) (Complex.normSq (g (p.1 • p.2)))) :=
+      (p1_contDiff_posClamp hhalf m).comp ((p1a_contDiff_normSq m).comp ((hg m).comp hsm))
+    have hne : ∀ p : ℝ × Param k,
+        p1_posClamp (1 / 2) (Complex.normSq (g (p.1 • p.2))) ≠ 0 := fun p =>
+      (lt_of_lt_of_le (by norm_num) (p1_posClamp_pos hhalf _)).ne'
+    exact hnum.div hden hne
+  let φ : Param k → ℝ := fun u => (Complex.arg (g 0) + ∫ x in (0 : ℝ)..1, F (x, u)) / (2 * Real.pi)
+  refine ⟨φ, ?_, ?_⟩
+  · intro r
+    exact (contDiff_const.add (t4t_contDiff_intervalIntegral r F hF_cd)).div_const (2 * Real.pi)
+  · intro t
+    let u : Param k := fun i => t.val i.succ
+    have hu : u ∈ stdSimplex k := bary_mem_stdSimplex t
+    let γ : ℝ → ℂ := fun τ => g (τ • u)
+    have hγ_cd : ∀ r : ℕ, ContDiff ℝ r γ := fun r =>
+      (hg r).comp (contDiff_id.smul contDiff_const)
+    have hγ_norm : ∀ τ ∈ Set.Icc (0 : ℝ) 1, ‖γ τ‖ = 1 := by
+      intro τ hτ
+      have hτu : τ • u ∈ stdSimplex k := by
+        refine ⟨fun i => mul_nonneg hτ.1 (hu.1 i), ?_⟩
+        simp only [Pi.smul_apply, smul_eq_mul, ← Finset.mul_sum]
+        exact mul_le_one₀ hτ.2 (Finset.sum_nonneg fun i _ => hu.1 i) hu.2
+      have hgb := hgs (toBary (τ • u) hτu)
+      rw [toBary_succ] at hgb
+      change ‖g (τ • u)‖ = 1
+      rw [hgb]
+      exact hs1 _
+    have hderiv : ∀ x : ℝ, deriv γ x = fderiv ℝ g (x • u) u := fun x => by
+      have h1 : HasDerivAt (fun τ : ℝ => τ • u) u x := by
+        simpa using (hasDerivAt_id x).smul_const u
+      have h2 : HasFDerivAt g (fderiv ℝ g (x • u)) (x • u) :=
+        ((hg 1).differentiable one_ne_zero (x • u)).hasFDerivAt
+      exact (h2.comp_hasDerivAt x h1).deriv
+    have hint_eq : ∀ x : ℝ, (deriv γ x * star (γ x)).im /
+        p1_posClamp (1 / 2) (Complex.normSq (γ x)) = F (x, u) := fun x => by
+      simp only [F, γ, hderiv]
+    have hlift := t4t_angle_lift_1d hγ_cd hγ_norm
+    simp_rw [hint_eq] at hlift
+    have h2pi : 2 * Real.pi * φ u = Complex.arg (γ 0) + ∫ x in (0 : ℝ)..1, F (x, u) := by
+      dsimp only [φ, γ]
+      rw [zero_smul]
+      have hpi : 2 * Real.pi ≠ 0 := by positivity
+      field_simp
+    change Complex.exp ((2 * Real.pi * φ u : ℝ) * Complex.I) = s t
+    rw [h2pi, hlift]
+    dsimp only [γ]
+    rw [one_smul]
+    exact hgs t
+
+lemma t4t_lift_simplex4 {k : ℕ} {s : Simplex k (Fin 4 → ℂ)} (hsS : IsSmoothSimplex s)
+    (hsT : ∀ t, s t ∈ t4_T4) :
+    ∃ φ : Param k → (Fin 4 → ℝ), (∀ r : ℕ, ContDiff ℝ r φ) ∧
+      ∀ t : BarySimplex k, t4_exp4 (φ (fun i => t.val i.succ)) = s t := by
+  obtain ⟨g, hg, hgs⟩ := hsS
+  have hcoord : ∀ i : Fin 4, ∃ φi : Param k → ℝ, (∀ r : ℕ, ContDiff ℝ r φi) ∧
+      ∀ t : BarySimplex k, t4_exp1 (φi (fun j => t.val j.succ)) = s t i := by
+    intro i
+    let si : Simplex k ℂ := ⟨fun t => s t i, (continuous_apply i).comp s.continuous⟩
+    have hsiS : IsSmoothSimplex si :=
+      ⟨fun u => g u i, fun r => (contDiff_apply ℝ ℂ i).comp (hg r), fun t => congrFun (hgs t) i⟩
+    have hsi1 : ∀ t, ‖si t‖ = 1 := fun t => hsT t i
+    exact t4t_angle_lift_simplex1 hsiS hsi1
+  choose φ hφ_cd hφ_eq using hcoord
+  refine ⟨fun u i => φ i u, fun r => ?_, fun t => ?_⟩
+  · rw [contDiff_pi]
+    intro i
+    exact hφ_cd i r
+  · funext i
+    exact hφ_eq i t
+
+/-- Any continuous function `[0, 1] → ℝ` taking integer values is constant at endpoints. -/
+lemma t4t_int_valued_const_Icc {h : ℝ → ℝ} (hc : Continuous h)
+    (hint : ∀ τ ∈ Set.Icc (0 : ℝ) 1, ∃ m : ℤ, h τ = m) : h 1 = h 0 := by
+  by_contra hne
+  rcases lt_or_gt_of_ne hne with hlt | hgt
+  · obtain ⟨m₀, hm₀⟩ := hint 0 ⟨le_rfl, zero_le_one⟩
+    obtain ⟨m₁, hm₁⟩ := hint 1 ⟨zero_le_one, le_rfl⟩
+    have hm_lt : m₁ < m₀ := by
+      have : (m₁ : ℝ) < (m₀ : ℝ) := by linarith
+      exact Int.cast_lt.mp this
+    have hm_le : m₁ + 1 ≤ m₀ := hm_lt
+    have hmid : h 0 - 1 / 2 ∈ Set.Icc (h 1) (h 0) := by
+      refine ⟨?_, by linarith⟩
+      have : (m₁ : ℝ) + 1 ≤ (m₀ : ℝ) := by exact_mod_cast hm_le
+      linarith
+    obtain ⟨c, hc01, hcm⟩ := intermediate_value_Icc' zero_le_one hc.continuousOn hmid
+    obtain ⟨mc, hmc⟩ := hint c hc01
+    have h2 : (2 * mc : ℤ) = 2 * m₀ - 1 := by
+      have : ((2 * mc : ℤ) : ℝ) = ((2 * m₀ - 1 : ℤ) : ℝ) := by push_cast; linarith
+      exact Int.cast_injective this
+    omega
+  · obtain ⟨m₀, hm₀⟩ := hint 0 ⟨le_rfl, zero_le_one⟩
+    obtain ⟨m₁, hm₁⟩ := hint 1 ⟨zero_le_one, le_rfl⟩
+    have hm_lt : m₀ < m₁ := by
+      have : (m₀ : ℝ) < (m₁ : ℝ) := by linarith
+      exact Int.cast_lt.mp this
+    have hm_le : m₀ + 1 ≤ m₁ := hm_lt
+    have hmid : h 0 + 1 / 2 ∈ Set.Icc (h 0) (h 1) := by
+      refine ⟨by linarith, ?_⟩
+      have : (m₀ : ℝ) + 1 ≤ (m₁ : ℝ) := by exact_mod_cast hm_le
+      linarith
+    obtain ⟨c, hc01, hcm⟩ := intermediate_value_Icc zero_le_one hc.continuousOn hmid
+    obtain ⟨mc, hmc⟩ := hint c hc01
+    have h2 : (2 * mc : ℤ) = 2 * m₀ + 1 := by
+      have : ((2 * mc : ℤ) : ℝ) = ((2 * m₀ + 1 : ℤ) : ℝ) := by push_cast; linarith
+      exact Int.cast_injective this
+    omega
+
+/-- Two continuous lifts `BarySimplex k → ℝ^4` of the same simplex in `T^4` differ by a constant
+integer vector. -/
+lemma t4t_lift_diff_const_int {k : ℕ} {σ₁ σ₂ : Simplex k (Fin 4 → ℝ)}
+    (heq : pushSimplex t4_exp4 σ₁ = pushSimplex t4_exp4 σ₂) :
+    ∃ m : Fin 4 → ℤ, ∀ t : BarySimplex k, ∀ i : Fin 4, σ₁ t i = σ₂ t i + m i := by
+  let t₀ : BarySimplex k := _root_.stdSimplex.vertex 0
+  have h0 : t4_exp4 (σ₁ t₀) = t4_exp4 (σ₂ t₀) :=
+    congrArg (fun s : Simplex k (Fin 4 → ℂ) => s t₀) heq
+  obtain ⟨m, hm⟩ := (t4t_exp4_eq_iff (σ₁ t₀) (σ₂ t₀)).mp h0
+  refine ⟨m, fun t i => ?_⟩
+  let cl : ℝ → ℝ := fun τ => max 0 (min 1 τ)
+  have hcl_cont : Continuous cl := continuous_const.max (continuous_const.min continuous_id)
+  have hcl_mem : ∀ τ, cl τ ∈ Set.Icc (0 : ℝ) 1 := fun τ =>
+    ⟨le_max_left _ _, max_le zero_le_one (min_le_left _ _)⟩
+  let γ : ℝ → BarySimplex k := fun τ =>
+    ⟨fun j => (1 - cl τ) * t₀.val j + cl τ * t.val j, by
+      have hτ := hcl_mem τ
+      refine ⟨fun j => add_nonneg (mul_nonneg (sub_nonneg.mpr hτ.2) (t₀.property.1 j))
+        (mul_nonneg hτ.1 (t.property.1 j)), ?_⟩
+      simp only [Finset.sum_add_distrib, ← Finset.mul_sum, t₀.property.2, t.property.2, mul_one]
+      ring⟩
+  have hγ_cont : Continuous γ := by
+    refine Continuous.subtype_mk (continuous_pi fun j => ?_) _
+    exact ((continuous_const.sub hcl_cont).mul continuous_const).add
+      (hcl_cont.mul continuous_const)
+  let h : ℝ → ℝ := fun τ => σ₁ (γ τ) i - σ₂ (γ τ) i
+  have hh_cont : Continuous h :=
+    ((continuous_apply i).comp (σ₁.continuous.comp hγ_cont)).sub
+      ((continuous_apply i).comp (σ₂.continuous.comp hγ_cont))
+  have hh_int : ∀ τ ∈ Set.Icc (0 : ℝ) 1, ∃ n : ℤ, h τ = n := fun τ _ => by
+    have hτ : t4_exp4 (σ₁ (γ τ)) = t4_exp4 (σ₂ (γ τ)) :=
+      congrArg (fun s : Simplex k (Fin 4 → ℂ) => s (γ τ)) heq
+    exact (t4t_exp1_eq_iff _ _).mp (congrFun hτ i)
+  have hconst := t4t_int_valued_const_Icc hh_cont hh_int
+  have hγ0 : γ 0 = t₀ := by
+    apply Subtype.ext; funext j; simp [γ, cl]
+  have hγ1 : γ 1 = t := by
+    apply Subtype.ext; funext j; simp [γ, cl]
+  dsimp only [h] at hconst
+  rw [hγ0, hγ1] at hconst
+  linarith [hm i]
+
+/-- Canonical smooth lift of a smooth simplex in `T^4` to `ℝ^4`. -/
+noncomputable def t4t_liftSimplex {k : ℕ} (s : Simplex k (Fin 4 → ℂ)) :
+    Simplex k (Fin 4 → ℝ) := by
+  classical
+  exact if h : IsSmoothSimplex s ∧ ∀ t, s t ∈ t4_T4 then
+    let φ := Classical.choose (t4t_lift_simplex4 h.1 h.2)
+    ⟨fun t => φ (fun i => t.val i.succ),
+      ((Classical.choose_spec (t4t_lift_simplex4 h.1 h.2)).1 0).continuous.comp
+        (continuous_pi fun i => (continuous_apply i.succ).comp continuous_subtype_val)⟩
+  else 0
+
+lemma t4t_liftSimplex_isSmooth {k : ℕ} {s : Simplex k (Fin 4 → ℂ)}
+    (hsS : IsSmoothSimplex s) (hsT : ∀ t, s t ∈ t4_T4) :
+    IsSmoothSimplex (t4t_liftSimplex s) := by
+  classical
+  have h : IsSmoothSimplex s ∧ ∀ t, s t ∈ t4_T4 := ⟨hsS, hsT⟩
+  simp only [t4t_liftSimplex, dif_pos h]
+  have hspec := Classical.choose_spec (t4t_lift_simplex4 h.1 h.2)
+  exact ⟨Classical.choose (t4t_lift_simplex4 h.1 h.2), hspec.1, fun _ => rfl⟩
+
+lemma t4t_push_liftSimplex {k : ℕ} {s : Simplex k (Fin 4 → ℂ)}
+    (hsS : IsSmoothSimplex s) (hsT : ∀ t, s t ∈ t4_T4) :
+    pushSimplex t4_exp4 (t4t_liftSimplex s) = s := by
+  classical
+  have h : IsSmoothSimplex s ∧ ∀ t, s t ∈ t4_T4 := ⟨hsS, hsT⟩
+  ext t i
+  change t4_exp4 (t4t_liftSimplex s t) i = s t i
+  simp only [t4t_liftSimplex, dif_pos h, ContinuousMap.coe_mk]
+  exact congrFun ((Classical.choose_spec (t4t_lift_simplex4 h.1 h.2)).2 t) i
+
+lemma t4t_pushChain_prism {m : ℕ} {E F G : Type*}
+    [TopologicalSpace E] [TopologicalSpace F] [TopologicalSpace G]
+    (f : C(F, G)) (H : C(ℝ × E, F)) (c : Chain m E) :
+    pushChain f (prism H c) = prism (f.comp H) c := by
+  induction c using Finsupp.induction_linear with
+  | zero => simp
+  | add a b ha hb => simp only [map_add, ha, hb]
+  | single s q =>
+    rw [single_eq_smul s q, map_smul, map_smul, map_smul, prism_single, prism_single]
+    congr 1
+    rw [map_sum]
+    refine Finset.sum_congr rfl fun p _ => ?_
+    rw [single_eq_smul (prismSimplex H s p) ((-1 : ℚ) ^ p.val), map_smul, pushChain_single,
+      ← single_eq_smul]
+    rfl
+
+/-- Affine vertex tuple of a simplex in `ℝ^4`. -/
+noncomputable def t4t_affVerts {k : ℕ} (σ : Simplex k (Fin 4 → ℝ)) : Fin (k + 1) → (Fin 4 → ℝ) :=
+  fun j => σ (_root_.stdSimplex.vertex j)
+
+/-- Affine replacement of a simplex in `ℝ^4`. -/
+noncomputable def t4t_linSimplex {k : ℕ} (σ : Simplex k (Fin 4 → ℝ)) : Simplex k (Fin 4 → ℝ) :=
+  t4_affSimplex (t4t_affVerts σ)
+
+/-- Straight-line homotopy in `ℝ^4` from `σ` to `t4t_linSimplex σ`. -/
+noncomputable def t4t_straightHom {k : ℕ} (σ : Simplex k (Fin 4 → ℝ)) :
+    C(ℝ × BarySimplex k, Fin 4 → ℝ) :=
+  ⟨fun p => (1 - p.1) • σ p.2 + p.1 • t4t_linSimplex σ p.2,
+    ((continuous_const.sub continuous_fst).smul (σ.continuous.comp continuous_snd)).add
+      (continuous_fst.smul ((t4t_linSimplex σ).continuous.comp continuous_snd))⟩
+
+/-- Straight-line prism in `T^4` associated to `σ : Simplex k (Fin 4 → ℝ)`. -/
+noncomputable def t4t_straightPrism {k : ℕ} (σ : Simplex k (Fin 4 → ℝ)) :
+    Chain (k + 1) (Fin 4 → ℂ) :=
+  pushChain t4_exp4 (prism (t4t_straightHom σ) (Finsupp.single (ContinuousMap.id (BarySimplex k)) 1))
+
+lemma t4t_chainIn_straightPrism {k : ℕ} (σ : Simplex k (Fin 4 → ℝ)) :
+    ChainIn t4_T4 (t4t_straightPrism σ) :=
+  chainIn_pushChain t4_exp4 (fun x _ => t4_exp4_mem x) (fun _ _ _ => Set.mem_univ _)
+
+lemma t4t_isSmoothChain_straightPrism {k : ℕ} {σ : Simplex k (Fin 4 → ℝ)}
+    (hσ : IsSmoothSimplex σ) : IsSmoothChain (t4t_straightPrism σ) := by
+  refine isSmoothChain_pushChain t4_exp4_contDiff ?_
+  rw [← mem_smoothChains_iff, prism_single]
+  refine Submodule.sum_mem _ fun p _ => Finsupp.single_mem_supported ℚ _ ?_
+  obtain ⟨g, hg, hgs⟩ := hσ
+  obtain ⟨gl, hgl, hgls⟩ := t4_affSimplex_isSmooth (t4t_affVerts σ)
+  refine ⟨fun u => (1 - prismTimeAff k p u) • g (prismSpaceAff k p u) +
+      prismTimeAff k p u • gl (prismSpaceAff k p u), ?_, ?_⟩
+  · intro r
+    have ht := contDiff_prismTimeAff k p r
+    have hs := contDiff_prismSpaceAff k p r
+    exact ((contDiff_const.sub ht).smul ((hg r).comp hs)).add (ht.smul ((hgl r).comp hs))
+  · intro t
+    change (1 - prismTimeAff k p (fun l => t.val l.succ)) •
+        g (prismSpaceAff k p (fun l => t.val l.succ)) +
+      prismTimeAff k p (fun l => t.val l.succ) •
+        gl (prismSpaceAff k p (fun l => t.val l.succ)) =
+      t4t_straightHom σ (prismTime k p t, prismSpace k p t)
+    rw [prismTimeAff_bary, prismSpaceAff_bary, hgs, hgls]
+    rfl
+
+lemma t4t_straightPrism_invariant {k : ℕ} {σ₁ σ₂ : Simplex k (Fin 4 → ℝ)}
+    (heq : pushSimplex t4_exp4 σ₁ = pushSimplex t4_exp4 σ₂) :
+    t4t_straightPrism σ₁ = t4t_straightPrism σ₂ := by
+  obtain ⟨m, hm⟩ := t4t_lift_diff_const_int heq
+  unfold t4t_straightPrism
+  rw [t4t_pushChain_prism, t4t_pushChain_prism]
+  have hH : t4_exp4.comp (t4t_straightHom σ₁) = t4_exp4.comp (t4t_straightHom σ₂) := by
+    ext p i
+    simp only [ContinuousMap.comp_apply, t4_exp4, ContinuousMap.coe_mk, t4t_straightHom,
+      Pi.add_apply, Pi.smul_apply, smul_eq_mul, t4t_linSimplex, t4t_affSimplex_apply,
+      t4t_affVerts, Finset.sum_apply]
+    have hlin : ∑ j : Fin (k + 1), p.2.val j * σ₁ (_root_.stdSimplex.vertex j) i =
+        (∑ j : Fin (k + 1), p.2.val j * σ₂ (_root_.stdSimplex.vertex j) i) + m i := by
+      simp_rw [hm _ i, mul_add, Finset.sum_add_distrib, ← Finset.sum_mul, p.2.property.2, one_mul]
+    rw [hm p.2 i, hlin]
+    have hsum : (1 - p.1) * (σ₂ p.2 i + (m i : ℝ)) +
+        p.1 * ((∑ j, p.2.val j * σ₂ (_root_.stdSimplex.vertex j) i) + (m i : ℝ)) =
+        ((1 - p.1) * σ₂ p.2 i + p.1 * (∑ j, p.2.val j * σ₂ (_root_.stdSimplex.vertex j) i)) +
+          (m i : ℝ) := by ring
+    rw [hsum]
+    exact t4t_exp1_add_int _ (m i)
+  rw [hH]
+
+lemma t4t_simplexFace_linSimplex {m : ℕ} (σ : Simplex (m + 1) (Fin 4 → ℝ)) (i : Fin (m + 2)) :
+    simplexFace (t4t_linSimplex σ) i = t4t_linSimplex (simplexFace σ i) := by
+  unfold t4t_linSimplex
+  rw [t4_simplexFace_affSimplex]
+  congr 1
+  funext j
+  simp only [Function.comp_apply, t4t_affVerts]
+  change σ (_root_.stdSimplex.vertex (i.succAbove j)) =
+    σ (_root_.stdSimplex.map i.succAbove (_root_.stdSimplex.vertex j))
+  congr 1
+  ext l
+  change (Pi.single (i.succAbove j) (1 : ℝ) : Fin (m + 2) → ℝ) l =
+    (FunOnFinite.linearMap ℝ ℝ i.succAbove (Pi.single j (1 : ℝ) : Fin (m + 1) → ℝ)) l
+  rw [FunOnFinite.linearMap_apply_apply]
+  refine Fin.succAboveCases i ?_ (fun a => ?_) l
+  · rw [Finset.sum_eq_zero]
+    · rw [Pi.single_eq_of_ne (Fin.succAbove_ne i _).symm]
+    · intro x hx
+      have hx' : i.succAbove x = i := (Finset.mem_filter.mp hx).2
+      exact absurd hx' (Fin.succAbove_ne i x)
+  · rw [Finset.sum_eq_single a]
+    · simp [Pi.single_apply, Fin.succAbove_right_injective.eq_iff]
+    · intro b hbFilt hb
+      exact absurd (Fin.succAbove_right_injective (Finset.mem_filter.mp hbFilt).2) hb
+    · intro ha
+      exact absurd (Finset.mem_filter.mpr ⟨Finset.mem_univ a, (rfl : i.succAbove a = i.succAbove a)⟩) ha
+
+lemma t4t_straightPrism_face {m : ℕ} (σ : Simplex (m + 1) (Fin 4 → ℝ)) (i : Fin (m + 2)) :
+    pushChain t4_exp4 (prism (t4t_straightHom σ)
+      (Finsupp.single (simplexFace (ContinuousMap.id (BarySimplex (m + 1))) i) 1)) =
+      t4t_straightPrism (simplexFace σ i) := by
+  unfold t4t_straightPrism
+  rw [t4t_pushChain_prism, t4t_pushChain_prism, prism_single, prism_single]
+  refine Finset.sum_congr rfl fun p _ => ?_
+  congr 1
+  ext t j
+  change t4_exp4 (t4t_straightHom σ (prismTime m p t,
+      simplexFace (ContinuousMap.id (BarySimplex (m + 1))) i (prismSpace m p t))) j =
+    t4_exp4 (t4t_straightHom (simplexFace σ i) (prismTime m p t, prismSpace m p t)) j
+  have h1 : σ (simplexFace (ContinuousMap.id (BarySimplex (m + 1))) i (prismSpace m p t)) =
+      simplexFace σ i (prismSpace m p t) := rfl
+  have h2 : t4t_linSimplex σ
+      (simplexFace (ContinuousMap.id (BarySimplex (m + 1))) i (prismSpace m p t)) =
+      t4t_linSimplex (simplexFace σ i) (prismSpace m p t) := by
+    rw [← t4t_simplexFace_linSimplex σ i]
+    rfl
+  dsimp only [t4t_straightHom, ContinuousMap.coe_mk]
+  rw [h1, h2]
+
+lemma t4t_straightPrism_boundary {m : ℕ} (σ : Simplex (m + 1) (Fin 4 → ℝ)) :
+    boundary (m + 1) (t4t_straightPrism σ) =
+      Finsupp.single (pushSimplex t4_exp4 (t4t_linSimplex σ)) 1 -
+        Finsupp.single (pushSimplex t4_exp4 σ) 1 -
+        ∑ i : Fin (m + 2), ((-1 : ℚ) ^ i.val) • t4t_straightPrism (simplexFace σ i) := by
+  conv_lhs => unfold t4t_straightPrism
+  rw [boundary_pushChain]
+  have hpr := boundary_prism_add_prism_boundary (t4t_straightHom σ)
+    (Finsupp.single (ContinuousMap.id (BarySimplex (m + 1))) (1 : ℚ))
+  have hbd : boundary (m + 1)
+      (prism (t4t_straightHom σ) (Finsupp.single (ContinuousMap.id (BarySimplex (m + 1))) 1)) =
+      pushChain (homotopyAt (t4t_straightHom σ) 1)
+        (Finsupp.single (ContinuousMap.id (BarySimplex (m + 1))) 1) -
+      pushChain (homotopyAt (t4t_straightHom σ) 0)
+        (Finsupp.single (ContinuousMap.id (BarySimplex (m + 1))) 1) -
+      prism (t4t_straightHom σ)
+        (boundary m (Finsupp.single (ContinuousMap.id (BarySimplex (m + 1))) 1)) :=
+    eq_sub_of_add_eq hpr
+  rw [hbd, map_sub, map_sub]
+  have h1 : pushChain t4_exp4 (pushChain (homotopyAt (t4t_straightHom σ) 1)
+      (Finsupp.single (ContinuousMap.id (BarySimplex (m + 1))) 1)) =
+      Finsupp.single (pushSimplex t4_exp4 (t4t_linSimplex σ)) 1 := by
+    rw [pushChain_single, pushChain_single]
+    congr 1
+    ext t i
+    simp [pushSimplex, homotopyAt, t4t_straightHom]
+  have h0 : pushChain t4_exp4 (pushChain (homotopyAt (t4t_straightHom σ) 0)
+      (Finsupp.single (ContinuousMap.id (BarySimplex (m + 1))) 1)) =
+      Finsupp.single (pushSimplex t4_exp4 σ) 1 := by
+    rw [pushChain_single, pushChain_single]
+    congr 1
+    ext t i
+    simp [pushSimplex, homotopyAt, t4t_straightHom]
+  have hf : pushChain t4_exp4 (prism (t4t_straightHom σ)
+      (boundary m (Finsupp.single (ContinuousMap.id (BarySimplex (m + 1))) 1))) =
+      ∑ i : Fin (m + 2), ((-1 : ℚ) ^ i.val) • t4t_straightPrism (simplexFace σ i) := by
+    rw [boundary, Finsupp.linearCombination_single, one_smul, map_sum, map_sum]
+    refine Finset.sum_congr rfl fun i _ => ?_
+    rw [single_eq_smul, map_smul, map_smul, t4t_straightPrism_face]
+  rw [h1, h0, hf]
+
+lemma t4t_homotopy_to_affine_aux {c : Chain 2 (Fin 4 → ℂ)}
+    (hcX : ChainIn t4_T4 c) (hcS : IsSmoothChain c) (hcC : boundary 1 c = 0)
+    (lift2 : Simplex 2 (Fin 4 → ℂ) → Simplex 2 (Fin 4 → ℝ))
+    (hliftS : ∀ s, c s ≠ 0 → IsSmoothSimplex (lift2 s))
+    (hliftP : ∀ s, c s ≠ 0 → pushSimplex t4_exp4 (lift2 s) = s) :
+    ∃ (v : VChain (Fin 4 → ℝ) 2) (B : Chain 3 (Fin 4 → ℂ)),
+      ChainIn t4_T4 B ∧ IsSmoothChain B ∧
+      boundary 2 B = c - pushChain t4_exp4 (t4_realize v) := by
+  let hom1 : Chain 1 (Fin 4 → ℂ) →ₗ[ℚ] Chain 2 (Fin 4 → ℂ) :=
+    Finsupp.linearCombination ℚ fun e => t4t_straightPrism (t4t_liftSimplex e)
+  let B : Chain 3 (Fin 4 → ℂ) := - ∑ s ∈ c.support, (c s) • t4t_straightPrism (lift2 s)
+  let v : VChain (Fin 4 → ℝ) 2 := ∑ s ∈ c.support, Finsupp.single (t4t_affVerts (lift2 s)) (c s)
+  have hc_sum : c = ∑ s ∈ c.support, (c s) • Finsupp.single s (1 : ℚ) := by
+    ext u
+    simp only [Finsupp.finsetSum_apply, Finsupp.smul_apply, smul_eq_mul]
+    by_cases hu : u ∈ c.support
+    · rw [Finset.sum_eq_single u]
+      · simp
+      · intro s _ hsu; simp [hsu]
+      · intro h; exact absurd hu h
+    · have hu0 : c u = 0 := by by_contra hne; exact hu (Finsupp.mem_support_iff.mpr hne)
+      rw [hu0]
+      symm
+      refine Finset.sum_eq_zero fun s hs => ?_
+      have hne : s ≠ u := fun h => by subst h; exact hu hs
+      simp [hne]
+  refine ⟨v, B, ?_, ?_, ?_⟩
+  · refine p1a_chainIn_neg (p1a_chainIn_sum_finset c.support _ fun s _ => ?_)
+    exact p1a_chainIn_smul (c s) (t4t_chainIn_straightPrism _)
+  · refine isSmoothChain_neg (p1a_isSmoothChain_sum_finset c.support _ fun s hs => ?_)
+    exact isSmoothChain_smul (c s)
+      (t4t_isSmoothChain_straightPrism (hliftS s (Finsupp.mem_support_iff.mp hs)))
+  · have hsum_hom : hom1 (boundary 1 c) = 0 := by rw [hcC, map_zero]
+    have hface : ∀ s ∈ c.support, ∀ i : Fin 3,
+        t4t_straightPrism (simplexFace (lift2 s) i) =
+          t4t_straightPrism (t4t_liftSimplex (simplexFace s i)) := by
+      intro s hs i
+      have hs_ne : c s ≠ 0 := Finsupp.mem_support_iff.mp hs
+      have hfsS : IsSmoothSimplex (simplexFace s i) :=
+        isSmoothSimplex_face (hcS s hs_ne) i
+      have hfsT : ∀ t, simplexFace s i t ∈ t4_T4 := fun t => hcX s hs_ne _
+      refine t4t_straightPrism_invariant ?_
+      rw [t4t_push_liftSimplex hfsS hfsT]
+      change simplexFace (pushSimplex t4_exp4 (lift2 s)) i = simplexFace s i
+      rw [hliftP s hs_ne]
+    have hhom_eval : hom1 (boundary 1 c) = ∑ s ∈ c.support, (c s) • (∑ i : Fin 3,
+        ((-1 : ℚ) ^ i.val) • t4t_straightPrism (t4t_liftSimplex (simplexFace s i))) := by
+      conv_lhs => rw [hc_sum, map_sum (boundary 1), map_sum hom1]
+      refine Finset.sum_congr rfl fun s _ => ?_
+      rw [map_smul, map_smul]
+      refine congrArg ((c s) • ·) ?_
+      rw [boundary, Finsupp.linearCombination_single, one_smul, map_sum hom1]
+      refine Finset.sum_congr rfl fun i _ => ?_
+      dsimp only [hom1]
+      rw [Finsupp.linearCombination_single]
+    have hbd_c : ∑ s ∈ c.support, (c s) • (∑ i : Fin 3,
+        ((-1 : ℚ) ^ i.val) • t4t_straightPrism (simplexFace (lift2 s) i)) = 0 := by
+      have h1 : (∑ s ∈ c.support, (c s) • (∑ i : Fin 3,
+            ((-1 : ℚ) ^ i.val) • t4t_straightPrism (simplexFace (lift2 s) i))) =
+          ∑ s ∈ c.support, (c s) • (∑ i : Fin 3,
+            ((-1 : ℚ) ^ i.val) • t4t_straightPrism (t4t_liftSimplex (simplexFace s i))) := by
+        refine Finset.sum_congr rfl fun s hs => congrArg ((c s) • ·) ?_
+        refine Finset.sum_congr rfl fun i _ => congrArg (((-1 : ℚ) ^ i.val) • ·) (hface s hs i)
+      rw [h1, ← hhom_eval, hsum_hom]
+    have hbd_B : boundary 2 B =
+        - ∑ s ∈ c.support, (c s) •
+            (Finsupp.single (pushSimplex t4_exp4 (t4t_linSimplex (lift2 s))) 1 -
+              Finsupp.single s 1) := by
+      dsimp only [B]
+      rw [map_neg, map_sum]
+      refine congrArg Neg.neg ?_
+      have hterm : ∑ s ∈ c.support, boundary 2 ((c s) • t4t_straightPrism (lift2 s)) =
+          ∑ s ∈ c.support, (c s) •
+            (Finsupp.single (pushSimplex t4_exp4 (t4t_linSimplex (lift2 s))) 1 -
+              Finsupp.single s 1) -
+          ∑ s ∈ c.support, (c s) • (∑ i : Fin 3,
+            ((-1 : ℚ) ^ i.val) • t4t_straightPrism (simplexFace (lift2 s) i)) := by
+        rw [← Finset.sum_sub_distrib]
+        refine Finset.sum_congr rfl fun s hs => ?_
+        have hsp := t4t_straightPrism_boundary (m := 1) (lift2 s)
+        rw [hliftP s (Finsupp.mem_support_iff.mp hs)] at hsp
+        rw [map_smul, hsp, smul_sub]
+      rw [hterm, hbd_c, sub_zero]
+    rw [hbd_B]
+    have hv_eq : pushChain t4_exp4 (t4_realize v) = ∑ s ∈ c.support, (c s) •
+        Finsupp.single (pushSimplex t4_exp4 (t4t_linSimplex (lift2 s))) 1 := by
+      dsimp only [v]
+      rw [map_sum, map_sum]
+      refine Finset.sum_congr rfl fun s _ => ?_
+      rw [t4t_realize_single, pushChain_single, single_eq_smul]
+      have hlin : t4_affSimplex (t4t_affVerts (lift2 s)) = t4t_linSimplex (lift2 s) := rfl
+      rw [hlin]
+    have hdiff : c - pushChain t4_exp4 (t4_realize v) =
+        - ∑ s ∈ c.support, (c s) •
+            (Finsupp.single (pushSimplex t4_exp4 (t4t_linSimplex (lift2 s))) 1 -
+              Finsupp.single s 1) := by
+      conv_lhs => rw [hc_sum, hv_eq]
+      rw [← Finset.sum_sub_distrib]
+      simp only [smul_sub, Finset.sum_sub_distrib]
+      abel
+    exact hdiff.symm
+
+lemma t4t_homotopy_to_affine {c : Chain 2 (Fin 4 → ℂ)}
+    (hcX : ChainIn t4_T4 c) (hcS : IsSmoothChain c) (hcC : boundary 1 c = 0) :
+    ∃ (v : VChain (Fin 4 → ℝ) 2) (B : Chain 3 (Fin 4 → ℂ)),
+      ChainIn t4_T4 B ∧ IsSmoothChain B ∧
+      boundary 2 B = c - pushChain t4_exp4 (t4_realize v) :=
+  t4t_homotopy_to_affine_aux hcX hcS hcC t4t_liftSimplex
+    (fun s hs => t4t_liftSimplex_isSmooth (hcS s hs) (hcX s hs))
+    (fun s hs => t4t_push_liftSimplex (hcS s hs) (hcX s hs))
+
+/-! ### 4. Lattice Homology Reduction -/
+
+/-- Componentwise integer floor `ℝ^4 → ℤ^4`. -/
+noncomputable def t4t_vfloorZ (p : Fin 4 → ℝ) : Fin 4 → ℤ := fun i => Int.floor (p i)
+
+/-- Componentwise cast `ℤ^4 → ℝ^4`. -/
+def t4t_z2r (m : Fin 4 → ℤ) : Fin 4 → ℝ := fun i => (m i : ℝ)
+
+lemma t4t_vfloorZ_add_int (p : Fin 4 → ℝ) (m : Fin 4 → ℤ) :
+    t4t_vfloorZ (fun i => p i + m i) = fun i => t4t_vfloorZ p i + m i := by
+  funext i
+  exact Int.floor_add_intCast (p i) (m i)
+
+noncomputable def t4t_floorPrism1 : VChain (Fin 4 → ℝ) 1 →ₗ[ℚ] VChain (Fin 4 → ℝ) 2 :=
+  Finsupp.linearCombination ℚ fun v =>
+    Finsupp.single ![v 0, v 1, t4t_z2r (t4t_vfloorZ (v 1))] 1 -
+      Finsupp.single ![v 0, t4t_z2r (t4t_vfloorZ (v 0)), t4t_z2r (t4t_vfloorZ (v 1))] 1
+
+noncomputable def t4t_floorPrism2 : VChain (Fin 4 → ℝ) 2 →ₗ[ℚ] VChain (Fin 4 → ℝ) 3 :=
+  Finsupp.linearCombination ℚ fun v =>
+    Finsupp.single ![v 0, v 1, v 2, t4t_z2r (t4t_vfloorZ (v 2))] 1 -
+      Finsupp.single ![v 0, v 1, t4t_z2r (t4t_vfloorZ (v 1)), t4t_z2r (t4t_vfloorZ (v 2))] 1 +
+      Finsupp.single ![v 0, t4t_z2r (t4t_vfloorZ (v 0)), t4t_z2r (t4t_vfloorZ (v 1)),
+        t4t_z2r (t4t_vfloorZ (v 2))] 1
+
+lemma t4t_vboundary_floorPrism2 (c : VChain (Fin 4 → ℝ) 2) :
+    vboundary (Fin 4 → ℝ) 2 (t4t_floorPrism2 c) - t4t_floorPrism1 (vboundary (Fin 4 → ℝ) 1 c) =
+      vmap (t4t_z2r ∘ t4t_vfloorZ) c - c := by
+  induction c using Finsupp.induction_linear with
+  | zero => simp
+  | add a b ha hb =>
+    simp only [map_add]
+    calc
+      (vboundary _ 2 (t4t_floorPrism2 a) + vboundary _ 2 (t4t_floorPrism2 b)) -
+        (t4t_floorPrism1 (vboundary _ 1 a) + t4t_floorPrism1 (vboundary _ 1 b))
+          = (vboundary _ 2 (t4t_floorPrism2 a) - t4t_floorPrism1 (vboundary _ 1 a)) +
+            (vboundary _ 2 (t4t_floorPrism2 b) - t4t_floorPrism1 (vboundary _ 1 b)) := by abel
+      _ = (vmap (t4t_z2r ∘ t4t_vfloorZ) a - a) + (vmap (t4t_z2r ∘ t4t_vfloorZ) b - b) := by rw [ha, hb]
+      _ = (vmap (t4t_z2r ∘ t4t_vfloorZ) a + vmap (t4t_z2r ∘ t4t_vfloorZ) b) - (a + b) := by abel
+  | single v q =>
+    rw [single_eq_smul, map_smul, map_smul, map_smul, map_smul, map_smul, ← smul_sub, ← smul_sub]
+    congr 1
+    dsimp only [t4t_floorPrism2, t4t_floorPrism1]
+    rw [Finsupp.linearCombination_single, one_smul, map_add, map_sub]
+    simp only [vboundary_single, map_sum]
+    rw [Fin.sum_univ_three, Fin.sum_univ_four, Fin.sum_univ_four, Fin.sum_univ_four]
+    simp only [Fin.isValue, Fin.val_zero, pow_zero, mul_one, Fin.val_one, pow_one, mul_neg,
+      Fin.val_two, show (3 : Fin 4).val = 3 from rfl]
+    norm_num only
+    simp only [Finsupp.single_neg, map_neg, Finsupp.linearCombination_single, one_smul, vmap_single]
+    have hf0 : ![v 0, v 1, v 2, t4t_z2r (t4t_vfloorZ (v 2))] ∘ (0 : Fin 4).succAbove =
+        ![v 1, v 2, t4t_z2r (t4t_vfloorZ (v 2))] := by
+      funext j; fin_cases j <;> rfl
+    have hf1 : ![v 0, v 1, v 2, t4t_z2r (t4t_vfloorZ (v 2))] ∘ (1 : Fin 4).succAbove =
+        ![v 0, v 2, t4t_z2r (t4t_vfloorZ (v 2))] := by
+      funext j; fin_cases j <;> rfl
+    have hf2 : ![v 0, v 1, v 2, t4t_z2r (t4t_vfloorZ (v 2))] ∘ (2 : Fin 4).succAbove =
+        ![v 0, v 1, t4t_z2r (t4t_vfloorZ (v 2))] := by
+      funext j; fin_cases j <;> rfl
+    have hf3 : ![v 0, v 1, v 2, t4t_z2r (t4t_vfloorZ (v 2))] ∘ (3 : Fin 4).succAbove = v := by
+      funext j; fin_cases j <;> rfl
+    have hg0 : ![v 0, v 1, t4t_z2r (t4t_vfloorZ (v 1)), t4t_z2r (t4t_vfloorZ (v 2))] ∘
+        (0 : Fin 4).succAbove = ![v 1, t4t_z2r (t4t_vfloorZ (v 1)), t4t_z2r (t4t_vfloorZ (v 2))] := by
+      funext j; fin_cases j <;> rfl
+    have hg1 : ![v 0, v 1, t4t_z2r (t4t_vfloorZ (v 1)), t4t_z2r (t4t_vfloorZ (v 2))] ∘
+        (1 : Fin 4).succAbove = ![v 0, t4t_z2r (t4t_vfloorZ (v 1)), t4t_z2r (t4t_vfloorZ (v 2))] := by
+      funext j; fin_cases j <;> rfl
+    have hg2 : ![v 0, v 1, t4t_z2r (t4t_vfloorZ (v 1)), t4t_z2r (t4t_vfloorZ (v 2))] ∘
+        (2 : Fin 4).succAbove = ![v 0, v 1, t4t_z2r (t4t_vfloorZ (v 2))] := by
+      funext j; fin_cases j <;> rfl
+    have hg3 : ![v 0, v 1, t4t_z2r (t4t_vfloorZ (v 1)), t4t_z2r (t4t_vfloorZ (v 2))] ∘
+        (3 : Fin 4).succAbove = ![v 0, v 1, t4t_z2r (t4t_vfloorZ (v 1))] := by
+      funext j; fin_cases j <;> rfl
+    have hh0 : ![v 0, t4t_z2r (t4t_vfloorZ (v 0)), t4t_z2r (t4t_vfloorZ (v 1)),
+        t4t_z2r (t4t_vfloorZ (v 2))] ∘ (0 : Fin 4).succAbove =
+        (t4t_z2r ∘ t4t_vfloorZ) ∘ v := by
+      funext j; fin_cases j <;> rfl
+    have hh1 : ![v 0, t4t_z2r (t4t_vfloorZ (v 0)), t4t_z2r (t4t_vfloorZ (v 1)),
+        t4t_z2r (t4t_vfloorZ (v 2))] ∘ (1 : Fin 4).succAbove =
+        ![v 0, t4t_z2r (t4t_vfloorZ (v 1)), t4t_z2r (t4t_vfloorZ (v 2))] := by
+      funext j; fin_cases j <;> rfl
+    have hh2 : ![v 0, t4t_z2r (t4t_vfloorZ (v 0)), t4t_z2r (t4t_vfloorZ (v 1)),
+        t4t_z2r (t4t_vfloorZ (v 2))] ∘ (2 : Fin 4).succAbove =
+        ![v 0, t4t_z2r (t4t_vfloorZ (v 0)), t4t_z2r (t4t_vfloorZ (v 2))] := by
+      funext j; fin_cases j <;> rfl
+    have hh3 : ![v 0, t4t_z2r (t4t_vfloorZ (v 0)), t4t_z2r (t4t_vfloorZ (v 1)),
+        t4t_z2r (t4t_vfloorZ (v 2))] ∘ (3 : Fin 4).succAbove =
+        ![v 0, t4t_z2r (t4t_vfloorZ (v 0)), t4t_z2r (t4t_vfloorZ (v 1))] := by
+      funext j; fin_cases j <;> rfl
+    have he0 : v ∘ (0 : Fin 3).succAbove = ![v 1, v 2] := by funext j; fin_cases j <;> rfl
+    have he1 : v ∘ (1 : Fin 3).succAbove = ![v 0, v 2] := by funext j; fin_cases j <;> rfl
+    have he2 : v ∘ (2 : Fin 3).succAbove = ![v 0, v 1] := by funext j; fin_cases j <;> rfl
+    rw [hf0, hf1, hf2, hf3, hg0, hg1, hg2, hg3, hh0, hh1, hh2, hh3, he0, he1, he2]
+    simp only [Matrix.cons_val_zero, Matrix.cons_val_one]
+    abel
+
+lemma t4t_floorPrism1_invariant {e₁ e₂ : Fin 2 → (Fin 4 → ℝ)}
+    (heq : pushSimplex t4_exp4 (t4_affSimplex e₁) = pushSimplex t4_exp4 (t4_affSimplex e₂)) :
+    pushChain t4_exp4 (t4_realize (t4t_floorPrism1 (Finsupp.single e₁ 1))) =
+      pushChain t4_exp4 (t4_realize (t4t_floorPrism1 (Finsupp.single e₂ 1))) := by
+  obtain ⟨m, hm⟩ := t4t_lift_diff_const_int heq
+  have hm0 : ∀ i, e₁ 0 i = e₂ 0 i + m i := fun i => by
+    simpa [t4t_affSimplex_vertex] using hm (_root_.stdSimplex.vertex 0) i
+  have hm1 : ∀ i, e₁ 1 i = e₂ 1 i + m i := fun i => by
+    simpa [t4t_affSimplex_vertex] using hm (_root_.stdSimplex.vertex 1) i
+  have hf0 : t4t_vfloorZ (e₁ 0) = fun i => t4t_vfloorZ (e₂ 0) i + m i := by
+    have he : e₁ 0 = fun i => e₂ 0 i + m i := funext hm0
+    rw [he, t4t_vfloorZ_add_int]
+  have hf1 : t4t_vfloorZ (e₁ 1) = fun i => t4t_vfloorZ (e₂ 1) i + m i := by
+    have he : e₁ 1 = fun i => e₂ 1 i + m i := funext hm1
+    rw [he, t4t_vfloorZ_add_int]
+  dsimp only [t4t_floorPrism1]
+  simp only [Finsupp.linearCombination_single, one_smul, map_sub, t4t_realize_single, pushChain_single]
+  have ha : ![e₁ 0, e₁ 1, t4t_z2r (t4t_vfloorZ (e₁ 1))] =
+      fun j i => ![e₂ 0, e₂ 1, t4t_z2r (t4t_vfloorZ (e₂ 1))] j i + m i := by
+    funext j i
+    fin_cases j
+    · exact hm0 i
+    · exact hm1 i
+    · simp [t4t_z2r, hf1]
+  have hb : ![e₁ 0, t4t_z2r (t4t_vfloorZ (e₁ 0)), t4t_z2r (t4t_vfloorZ (e₁ 1))] =
+      fun j i => ![e₂ 0, t4t_z2r (t4t_vfloorZ (e₂ 0)), t4t_z2r (t4t_vfloorZ (e₂ 1))] j i + m i := by
+    funext j i
+    fin_cases j
+    · exact hm0 i
+    · simp [t4t_z2r, hf0]
+    · simp [t4t_z2r, hf1]
+  rw [ha, hb, t4t_exp4_affSimplex_add_int, t4t_exp4_affSimplex_add_int]
+
+lemma t4t_vmap_comp {P Q R : Type*} {k : ℕ} (g : Q → R) (f : P → Q) (c : VChain P k) :
+    vmap (g ∘ f) c = vmap g (vmap f c) := by
+  induction c using Finsupp.induction_linear with
+  | zero => simp
+  | add a b ha hb => simp only [map_add, ha, hb]
+  | single x q => simp [vmap_single, Function.comp_assoc]
+
+lemma t4t_floor_homotopy {v : VChain (Fin 4 → ℝ) 2}
+    (hvC : boundary 1 (pushChain t4_exp4 (t4_realize v)) = 0) :
+    ∃ (w : VChain (Fin 4 → ℤ) 2) (B : Chain 3 (Fin 4 → ℂ)),
+      ChainIn t4_T4 B ∧ IsSmoothChain B ∧
+      boundary 2 B = pushChain t4_exp4 (t4_realize v) -
+        pushChain t4_exp4 (t4_realize (vmap t4t_z2r w)) := by
+  classical
+  let F : Chain 1 (Fin 4 → ℂ) →ₗ[ℚ] Chain 2 (Fin 4 → ℂ) :=
+    Finsupp.linearCombination ℚ fun s =>
+      if h : ∃ e : Fin 2 → (Fin 4 → ℝ), pushSimplex t4_exp4 (t4_affSimplex e) = s then
+        pushChain t4_exp4 (t4_realize (t4t_floorPrism1 (Finsupp.single (Classical.choose h) 1)))
+      else 0
+  have hF_eval : ∀ u : VChain (Fin 4 → ℝ) 1,
+      pushChain t4_exp4 (t4_realize (t4t_floorPrism1 u)) =
+        F (pushChain t4_exp4 (t4_realize u)) := by
+    intro u
+    induction u using Finsupp.induction_linear with
+    | zero => simp
+    | add a b ha hb => simp only [map_add, ha, hb]
+    | single e q =>
+      rw [single_eq_smul e q, map_smul, map_smul, map_smul, map_smul, map_smul, map_smul]
+      congr 1
+      rw [t4t_realize_single, pushChain_single]
+      have h : ∃ e' : Fin 2 → (Fin 4 → ℝ),
+          pushSimplex t4_exp4 (t4_affSimplex e') = pushSimplex t4_exp4 (t4_affSimplex e) := ⟨e, rfl⟩
+      dsimp only [F]
+      rw [Finsupp.linearCombination_single, one_smul, dif_pos h]
+      exact (t4t_floorPrism1_invariant (Classical.choose_spec h)).symm
+  have hkill : pushChain t4_exp4 (t4_realize (t4t_floorPrism1 (vboundary (Fin 4 → ℝ) 1 v))) = 0 := by
+    rw [hF_eval, ← t4_boundary_realize, ← boundary_pushChain, hvC, map_zero]
+  let w : VChain (Fin 4 → ℤ) 2 := vmap t4t_vfloorZ v
+  let B : Chain 3 (Fin 4 → ℂ) := - pushChain t4_exp4 (t4_realize (t4t_floorPrism2 v))
+  refine ⟨w, B, ?_, ?_, ?_⟩
+  · exact p1a_chainIn_neg (chainIn_pushChain t4_exp4 (fun x _ => t4_exp4_mem x)
+      (fun _ _ _ => Set.mem_univ _))
+  · exact isSmoothChain_neg (isSmoothChain_pushChain t4_exp4_contDiff
+      (t4t_isSmoothChain_realize _))
+  · have htot := congrArg (fun x => pushChain t4_exp4 (t4_realize x))
+      (t4t_vboundary_floorPrism2 v)
+    simp only [map_sub] at htot
+    rw [← t4_boundary_realize, ← boundary_pushChain, hkill, sub_zero] at htot
+    rw [t4t_vmap_comp] at htot
+    dsimp only [B]
+    rw [map_neg, htot]
+    abel
+
+/-! ### 4b. Bar Resolution Reduction on Z^4 -/
+
+abbrev T4Bar1 := (Fin 4 → ℤ) →₀ ℚ
+abbrev T4Bar2 := ((Fin 4 → ℤ) × (Fin 4 → ℤ)) →₀ ℚ
+abbrev T4Bar3 := ((Fin 4 → ℤ) × (Fin 4 → ℤ) × (Fin 4 → ℤ)) →₀ ℚ
+
+noncomputable def t4t_bar1 (a : Fin 4 → ℤ) : Simplex 1 (Fin 4 → ℂ) :=
+  pushSimplex t4_exp4 (t4_affSimplex ![0, t4t_z2r a])
+
+noncomputable def t4t_bar2 (a b : Fin 4 → ℤ) : Simplex 2 (Fin 4 → ℂ) :=
+  pushSimplex t4_exp4 (t4_affSimplex ![0, t4t_z2r a, t4t_z2r (a + b)])
+
+noncomputable def t4t_bar3 (a b c : Fin 4 → ℤ) : Simplex 3 (Fin 4 → ℂ) :=
+  pushSimplex t4_exp4 (t4_affSimplex ![0, t4t_z2r a, t4t_z2r (a + b), t4t_z2r (a + b + c)])
+
+lemma t4t_bar1_injective : Function.Injective t4t_bar1 := by
+  intro a b h
+  obtain ⟨m, hm⟩ := t4t_lift_diff_const_int h
+  have h0 : ∀ i, (0 : ℝ) = (0 : ℝ) + m i := fun i => by
+    simpa [t4t_affSimplex_vertex] using hm (_root_.stdSimplex.vertex 0) i
+  have hm0 : ∀ i, m i = 0 := fun i => by
+    have hmi : ((m i : ℤ) : ℝ) = 0 := by linarith [h0 i]
+    exact Int.cast_eq_zero.mp hmi
+  have h1 : ∀ i, (a i : ℝ) = (b i : ℝ) + m i := fun i => by
+    simpa [t4t_affSimplex_vertex, t4t_z2r] using hm (_root_.stdSimplex.vertex 1) i
+  funext i
+  have hEq : (a i : ℝ) = (b i : ℝ) := by
+    have := h1 i
+    rw [hm0 i, Int.cast_zero, add_zero] at this
+    exact this
+  exact Int.cast_injective hEq
+
+noncomputable def t4t_barB2 : T4Bar2 →ₗ[ℚ] T4Bar1 :=
+  Finsupp.linearCombination ℚ fun p =>
+    Finsupp.single p.2 1 - Finsupp.single (p.1 + p.2) 1 + Finsupp.single p.1 1
+
+noncomputable def t4t_barB3 : T4Bar3 →ₗ[ℚ] T4Bar2 :=
+  Finsupp.linearCombination ℚ fun p =>
+    Finsupp.single (p.2.1, p.2.2) 1 - Finsupp.single (p.1 + p.2.1, p.2.2) 1 +
+      Finsupp.single (p.1, p.2.1 + p.2.2) 1 - Finsupp.single (p.1, p.2.1) 1
+
+noncomputable def t4t_realizeBar1 : T4Bar1 →ₗ[ℚ] Chain 1 (Fin 4 → ℂ) :=
+  Finsupp.lmapDomain ℚ ℚ t4t_bar1
+
+noncomputable def t4t_realizeBar2 : T4Bar2 →ₗ[ℚ] Chain 2 (Fin 4 → ℂ) :=
+  Finsupp.lmapDomain ℚ ℚ (fun p => t4t_bar2 p.1 p.2)
+
+noncomputable def t4t_realizeBar3 : T4Bar3 →ₗ[ℚ] Chain 3 (Fin 4 → ℂ) :=
+  Finsupp.lmapDomain ℚ ℚ (fun p => t4t_bar3 p.1 p.2.1 p.2.2)
+
+lemma t4t_realizeBar1_injective : Function.Injective t4t_realizeBar1 :=
+  Finsupp.mapDomain_injective t4t_bar1_injective
+
+lemma t4t_chainIn_realizeBar3 (b : T4Bar3) : ChainIn t4_T4 (t4t_realizeBar3 b) := by
+  induction b using Finsupp.induction_linear with
+  | zero => intro s hs; simp at hs
+  | add x y hx hy => rw [map_add]; exact p1a_chainIn_add hx hy
+  | single p q =>
+    rw [t4t_realizeBar3, Finsupp.lmapDomain_apply, Finsupp.mapDomain_single]
+    exact p1a_chainIn_single (fun t => t4_exp4_mem _) q
+
+lemma t4t_isSmoothChain_realizeBar3 (b : T4Bar3) : IsSmoothChain (t4t_realizeBar3 b) := by
+  induction b using Finsupp.induction_linear with
+  | zero => exact isSmoothChain_zero
+  | add x y hx hy => rw [map_add]; exact isSmoothChain_add hx hy
+  | single p q =>
+    rw [t4t_realizeBar3, Finsupp.lmapDomain_apply, Finsupp.mapDomain_single]
+    exact isSmoothChain_single
+      (isSmoothSimplex_pushSimplex t4_exp4_contDiff (t4_affSimplex_isSmooth _)) q
+
+lemma t4t_boundary_realizeBar2 (z : T4Bar2) :
+    boundary 1 (t4t_realizeBar2 z) = t4t_realizeBar1 (t4t_barB2 z) := by
+  induction z using Finsupp.induction_linear with
+  | zero => simp
+  | add x y hx hy => simp only [map_add, hx, hy]
+  | single p q =>
+    rw [single_eq_smul p q, map_smul, map_smul, map_smul, map_smul]
+    congr 1
+    simp only [t4t_realizeBar2, Finsupp.lmapDomain_apply, Finsupp.mapDomain_single]
+    rw [t4t_barB2, Finsupp.linearCombination_single, one_smul, map_add, map_sub]
+    simp only [t4t_realizeBar1, Finsupp.lmapDomain_apply, Finsupp.mapDomain_single]
+    rw [boundary, Finsupp.linearCombination_single, one_smul, Fin.sum_univ_three]
+    simp only [Fin.val_zero, pow_zero, Fin.val_one, pow_one, Fin.val_two]
+    norm_num only
+    simp only [Finsupp.single_neg, t4t_bar2, simplexFace_pushSimplex, t4_simplexFace_affSimplex]
+    have h0 : pushSimplex t4_exp4
+        (t4_affSimplex (![0, t4t_z2r p.1, t4t_z2r (p.1 + p.2)] ∘ (0 : Fin 3).succAbove)) =
+        t4t_bar1 p.2 := by
+      have heq : (![0, t4t_z2r p.1, t4t_z2r (p.1 + p.2)] ∘ (0 : Fin 3).succAbove) =
+          fun j i => ![0, t4t_z2r p.2] j i + (p.1 i : ℝ) := by
+        funext j i; (fin_cases j <;> simp [t4t_z2r]); ring
+      rw [heq]
+      exact t4t_exp4_affSimplex_add_int _ _
+    have h1 : pushSimplex t4_exp4
+        (t4_affSimplex (![0, t4t_z2r p.1, t4t_z2r (p.1 + p.2)] ∘ (1 : Fin 3).succAbove)) =
+        t4t_bar1 (p.1 + p.2) := by
+      congr 1
+    have h2 : pushSimplex t4_exp4
+        (t4_affSimplex (![0, t4t_z2r p.1, t4t_z2r (p.1 + p.2)] ∘ (2 : Fin 3).succAbove)) =
+        t4t_bar1 p.1 := by
+      congr 1
+    rw [h0, h1, h2]
+    abel
+
+lemma t4t_boundary_realizeBar3 (b : T4Bar3) :
+    boundary 2 (t4t_realizeBar3 b) = t4t_realizeBar2 (t4t_barB3 b) := by
+  induction b using Finsupp.induction_linear with
+  | zero => simp
+  | add x y hx hy => simp only [map_add, hx, hy]
+  | single p q =>
+    rw [single_eq_smul p q, map_smul, map_smul, map_smul, map_smul]
+    congr 1
+    simp only [t4t_realizeBar3, Finsupp.lmapDomain_apply, Finsupp.mapDomain_single]
+    rw [t4t_barB3, Finsupp.linearCombination_single, one_smul, map_sub, map_add, map_sub]
+    simp only [t4t_realizeBar2, Finsupp.lmapDomain_apply, Finsupp.mapDomain_single]
+    rw [boundary, Finsupp.linearCombination_single, one_smul, Fin.sum_univ_four]
+    simp only [Fin.isValue, Fin.val_zero, pow_zero, Fin.val_one, pow_one, Fin.val_two,
+      show (3 : Fin 4).val = 3 from rfl]
+    norm_num only
+    simp only [Finsupp.single_neg, t4t_bar3, simplexFace_pushSimplex, t4_simplexFace_affSimplex]
+    have h0 : pushSimplex t4_exp4
+        (t4_affSimplex (![0, t4t_z2r p.1, t4t_z2r (p.1 + p.2.1), t4t_z2r (p.1 + p.2.1 + p.2.2)] ∘
+          (0 : Fin 4).succAbove)) = t4t_bar2 p.2.1 p.2.2 := by
+      have heq : (![0, t4t_z2r p.1, t4t_z2r (p.1 + p.2.1), t4t_z2r (p.1 + p.2.1 + p.2.2)] ∘
+          (0 : Fin 4).succAbove) =
+          fun j i => ![0, t4t_z2r p.2.1, t4t_z2r (p.2.1 + p.2.2)] j i + (p.1 i : ℝ) := by
+        funext j i; (fin_cases j <;> simp [t4t_z2r]) <;> ring
+      rw [heq]
+      exact t4t_exp4_affSimplex_add_int _ _
+    have h1 : pushSimplex t4_exp4
+        (t4_affSimplex (![0, t4t_z2r p.1, t4t_z2r (p.1 + p.2.1), t4t_z2r (p.1 + p.2.1 + p.2.2)] ∘
+          (1 : Fin 4).succAbove)) = t4t_bar2 (p.1 + p.2.1) p.2.2 := by
+      congr 1
+    have h2 : pushSimplex t4_exp4
+        (t4_affSimplex (![0, t4t_z2r p.1, t4t_z2r (p.1 + p.2.1), t4t_z2r (p.1 + p.2.1 + p.2.2)] ∘
+          (2 : Fin 4).succAbove)) = t4t_bar2 p.1 (p.2.1 + p.2.2) := by
+      congr 2; funext j; fin_cases j <;> simp [Fin.succAbove, add_assoc]
+    have h3 : pushSimplex t4_exp4
+        (t4_affSimplex (![0, t4t_z2r p.1, t4t_z2r (p.1 + p.2.1), t4t_z2r (p.1 + p.2.1 + p.2.2)] ∘
+          (3 : Fin 4).succAbove)) = t4t_bar2 p.1 p.2.1 := by
+      congr 1
+    rw [h0, h1, h2, h3]
+    abel
+
+lemma t4t_int_vchain_to_bar2 (w : VChain (Fin 4 → ℤ) 2) :
+    ∃ z : T4Bar2, pushChain t4_exp4 (t4_realize (vmap t4t_z2r w)) = t4t_realizeBar2 z := by
+  let L : VChain (Fin 4 → ℤ) 2 →ₗ[ℚ] T4Bar2 :=
+    Finsupp.linearCombination ℚ fun m => Finsupp.single (m 1 - m 0, m 2 - m 1) 1
+  refine ⟨L w, ?_⟩
+  induction w using Finsupp.induction_linear with
+  | zero => simp
+  | add a b ha hb => simp only [map_add, ha, hb]
+  | single m q =>
+    rw [single_eq_smul m q, map_smul, map_smul, map_smul, map_smul, map_smul]
+    congr 1
+    simp only [vmap_single, t4t_realize_single, pushChain_single, L,
+      Finsupp.linearCombination_single, one_smul, t4t_realizeBar2, Finsupp.lmapDomain_apply,
+      Finsupp.mapDomain_single]
+    congr 1
+    have heq : (t4t_z2r ∘ m) =
+        fun j i => ![0, t4t_z2r (m 1 - m 0), t4t_z2r ((m 1 - m 0) + (m 2 - m 1))] j i +
+          (m 0 i : ℝ) := by
+      funext j i
+      fin_cases j <;> (simp [t4t_z2r]; try ring)
+    dsimp only [t4t_bar2]
+    rw [heq]
+    exact t4t_exp4_affSimplex_add_int _ _
+
+noncomputable def t4t_barMap1 (f : (Fin 4 → ℤ) →+ (Fin 4 → ℤ)) : T4Bar1 →ₗ[ℚ] T4Bar1 :=
+  Finsupp.lmapDomain ℚ ℚ f
+
+noncomputable def t4t_barMap2 (f : (Fin 4 → ℤ) →+ (Fin 4 → ℤ)) : T4Bar2 →ₗ[ℚ] T4Bar2 :=
+  Finsupp.lmapDomain ℚ ℚ (fun p => (f p.1, f p.2))
+
+lemma t4t_barB2_barMap2 (f : (Fin 4 → ℤ) →+ (Fin 4 → ℤ)) (z : T4Bar2) :
+    t4t_barB2 (t4t_barMap2 f z) = t4t_barMap1 f (t4t_barB2 z) := by
+  induction z using Finsupp.induction_linear with
+  | zero => simp
+  | add a b ha hb => simp only [map_add, ha, hb]
+  | single p q =>
+    rw [single_eq_smul p q, map_smul, map_smul, map_smul, map_smul]
+    congr 1
+    simp only [t4t_barMap2, Finsupp.lmapDomain_apply, Finsupp.mapDomain_single]
+    rw [t4t_barB2, Finsupp.linearCombination_single, one_smul,
+      Finsupp.linearCombination_single, one_smul, map_add, map_sub]
+    simp only [t4t_barMap1, Finsupp.lmapDomain_apply, Finsupp.mapDomain_single, map_add]
+
+noncomputable def t4t_barT (u v : Fin 4 → ℤ) : T4Bar2 :=
+  Finsupp.single (u, v) 1 - Finsupp.single (v, u) 1
+
+lemma t4t_barT_self (u : Fin 4 → ℤ) : t4t_barT u u = 0 := by
+  simp [t4t_barT]
+
+lemma t4t_barT_skew (u v : Fin 4 → ℤ) : t4t_barT u v = - t4t_barT v u := by
+  simp [t4t_barT]
+
+lemma t4t_barT_add_left (a b c : Fin 4 → ℤ) :
+    t4t_barT (a + b) c - t4t_barT a c - t4t_barT b c =
+      t4t_barB3 (- (Finsupp.single (a, b, c) 1 - Finsupp.single (a, c, b) 1 +
+        Finsupp.single (c, a, b) 1)) := by
+  simp only [t4t_barB3, t4t_barT, map_neg, map_add, map_sub, Finsupp.linearCombination_single,
+    one_smul]
+  have h1 : a + c = c + a := add_comm a c
+  have h2 : b + c = c + b := add_comm b c
+  rw [h1, h2]
+  abel
+
+lemma t4t_ez_prism (p q : (Fin 4 → ℤ) →+ (Fin 4 → ℤ)) (hpq : ∀ x, p x + q x = x)
+    (z : T4Bar2) (hz : t4t_barB2 z = 0) :
+    ∃ b : T4Bar3,
+      z - t4t_barMap2 p z - t4t_barMap2 q z -
+        (Finsupp.linearCombination ℚ (fun r : (Fin 4 → ℤ) × (Fin 4 → ℤ) =>
+          t4t_barT (q r.1) (p r.2))) z = t4t_barB3 b := by
+  let K : T4Bar2 →ₗ[ℚ] T4Bar3 := Finsupp.linearCombination ℚ fun r =>
+    - Finsupp.single (p r.1, q r.1, r.2) 1 +
+      Finsupp.single (p r.1, p r.2, q r.1 + q r.2) 1 +
+      Finsupp.single (q r.1, p r.2, q r.2) 1 -
+      Finsupp.single (p r.2, q r.1, q r.2) 1
+  let h₁ : T4Bar1 →ₗ[ℚ] T4Bar2 := Finsupp.linearCombination ℚ fun u =>
+    Finsupp.single (p u, q u) 1
+  have hK : ∀ w : T4Bar2,
+      t4t_barB3 (K w) = w - t4t_barMap2 p w - t4t_barMap2 q w -
+        (Finsupp.linearCombination ℚ (fun r : (Fin 4 → ℤ) × (Fin 4 → ℤ) =>
+          t4t_barT (q r.1) (p r.2)) w) + h₁ (t4t_barB2 w) := by
+    intro w
+    induction w using Finsupp.induction_linear with
+    | zero => simp
+    | add a b ha hb =>
+      simp only [map_add, ha, hb]
+      abel
+    | single r s =>
+      rw [single_eq_smul r s, map_smul, map_smul, map_smul, map_smul, map_smul, map_smul, map_smul,
+        ← smul_sub, ← smul_sub, ← smul_sub, ← smul_add]
+      congr 1
+      dsimp only [K, h₁, t4t_barMap2, t4t_barB2, t4t_barT]
+      simp only [Finsupp.linearCombination_single, one_smul, Finsupp.lmapDomain_apply,
+        Finsupp.mapDomain_single]
+      simp only [map_add, map_sub, map_neg, Finsupp.linearCombination_single, one_smul, t4t_barB3]
+      have hx : p r.1 + q r.1 = r.1 := hpq r.1
+      have hy : p r.2 + q r.2 = r.2 := hpq r.2
+      have h1 : p r.2 + (q r.1 + q r.2) = q r.1 + r.2 := by
+        calc
+          p r.2 + (q r.1 + q r.2) = q r.1 + (p r.2 + q r.2) := by abel
+          _ = q r.1 + r.2 := by rw [hy]
+      have h2 : q r.1 + p r.2 = p r.2 + q r.1 := add_comm _ _
+      rw [hx, hy, h1, h2]
+      abel
+  refine ⟨K z, ?_⟩
+  have hKz := hK z
+  rw [hz, map_zero, add_zero] at hKz
+  exact hKz.symm
+
+/-! ### 4c. 1D Z-Bar Cycle Nullity and Cross-Term Bilinearity -/
+
+abbrev T4Z1 := ℤ →₀ ℚ
+abbrev T4Z2 := (ℤ × ℤ) →₀ ℚ
+abbrev T4Z3 := (ℤ × ℤ × ℤ) →₀ ℚ
+
+noncomputable def t4t_zb2 : T4Z2 →ₗ[ℚ] T4Z1 :=
+  Finsupp.linearCombination ℚ fun p =>
+    Finsupp.single p.2 1 - Finsupp.single (p.1 + p.2) 1 + Finsupp.single p.1 1
+
+noncomputable def t4t_zb3 : T4Z3 →ₗ[ℚ] T4Z2 :=
+  Finsupp.linearCombination ℚ fun p =>
+    Finsupp.single (p.2.1, p.2.2) 1 - Finsupp.single (p.1 + p.2.1, p.2.2) 1 +
+      Finsupp.single (p.1, p.2.1 + p.2.2) 1 - Finsupp.single (p.1, p.2.1) 1
+
+lemma t4t_z2_reduce_single : ∀ (n : ℕ) (a b : ℤ), b.natAbs ≤ n →
+    ∃ (B : T4Z3) (z' : T4Z2), (∀ p ∈ z'.support, p = (0, 0) ∨ p.2 = 1) ∧
+      Finsupp.single (a, b) 1 - z' = t4t_zb3 B
+  | 0, a, b, hb => by
+    have hb0 : b = 0 := Int.natAbs_eq_zero.mp (Nat.le_zero.mp hb)
+    subst hb0
+    refine ⟨- Finsupp.single (a, 0, 0) 1, Finsupp.single (0, 0) 1, ?_, ?_⟩
+    · intro p hp
+      have hp' := Finsupp.mem_support_iff.mp hp
+      rw [Finsupp.single_apply] at hp'
+      split_ifs at hp' with heq
+      · exact Or.inl heq.symm
+      · simp at hp'
+    · simp [t4t_zb3]
+  | n + 1, a, b, hb => by
+    rcases lt_trichotomy b 0 with hneg | rfl | hpos
+    · have hb' : (b + 1).natAbs ≤ n := by omega
+      obtain ⟨B, z', hz', hrel⟩ := t4t_z2_reduce_single n a (b + 1) hb'
+      refine ⟨B - Finsupp.single (a, b, 1) 1, z' + Finsupp.single (b, 1) 1 - Finsupp.single (a + b, 1) 1,
+        ?_, ?_⟩
+      · intro p hp
+        have hsub := Finset.mem_union.mp (Finsupp.support_sub hp)
+        rcases hsub with h1 | h2
+        · rcases Finset.mem_union.mp (Finsupp.support_add h1) with h1a | h1b
+          · exact hz' p h1a
+          · right
+            have hmem := Finsupp.mem_support_iff.mp h1b
+            rw [Finsupp.single_apply] at hmem
+            split_ifs at hmem with heq
+            · rw [← heq]
+            · simp at hmem
+        · right
+          have hmem := Finsupp.mem_support_iff.mp h2
+          rw [Finsupp.single_apply] at hmem
+          split_ifs at hmem with heq
+          · rw [← heq]
+          · simp at hmem
+      · have hb3 : t4t_zb3 (Finsupp.single (a, b, 1) 1) =
+            Finsupp.single (b, 1) 1 - Finsupp.single (a + b, 1) 1 +
+              Finsupp.single (a, b + 1) 1 - Finsupp.single (a, b) 1 := by
+          simp [t4t_zb3]
+        rw [map_sub, ← hrel, hb3]
+        abel
+    · exact t4t_z2_reduce_single 0 a 0 (by simp)
+    · have hb' : (b - 1).natAbs ≤ n := by omega
+      obtain ⟨B, z', hz', hrel⟩ := t4t_z2_reduce_single n a (b - 1) hb'
+      refine ⟨B + Finsupp.single (a, b - 1, 1) 1,
+        z' + Finsupp.single (a + (b - 1), 1) 1 - Finsupp.single (b - 1, 1) 1, ?_, ?_⟩
+      · intro p hp
+        rcases Finset.mem_union.mp (Finsupp.support_sub hp) with h1 | h2
+        · rcases Finset.mem_union.mp (Finsupp.support_add h1) with h1a | h1b
+          · exact hz' p h1a
+          · right
+            have hmem := Finsupp.mem_support_iff.mp h1b
+            rw [Finsupp.single_apply] at hmem
+            split_ifs at hmem with heq
+            · rw [← heq]
+            · simp at hmem
+        · right
+          have hmem := Finsupp.mem_support_iff.mp h2
+          rw [Finsupp.single_apply] at hmem
+          split_ifs at hmem with heq
+          · rw [← heq]
+          · simp at hmem
+      · have hb3 : t4t_zb3 (Finsupp.single (a, b - 1, 1) 1) =
+            Finsupp.single (b - 1, 1) 1 - Finsupp.single (a + (b - 1), 1) 1 +
+              Finsupp.single (a, b) 1 - Finsupp.single (a, b - 1) 1 := by
+          simp [t4t_zb3, sub_add_cancel]
+        rw [map_add, ← hrel, hb3]
+        abel
+
+lemma t4t_zb2_zb3 (B : T4Z3) : t4t_zb2 (t4t_zb3 B) = 0 := by
+  induction B using Finsupp.induction_linear with
+  | zero => simp
+  | add x y hx hy => simp only [map_add, hx, hy, add_zero]
+  | single p q =>
+    rw [single_eq_smul p q, map_smul, map_smul]
+    convert smul_zero q
+    simp [t4t_zb3, t4t_zb2, add_assoc]
+    abel
+
+lemma t4t_z2_reduce_chain (w : T4Z2) :
+    ∃ (B₁ : T4Z3) (z' : T4Z2), (∀ p ∈ z'.support, p = (0, 0) ∨ p.2 = 1) ∧ w - z' = t4t_zb3 B₁ := by
+  induction w using Finsupp.induction_linear with
+  | zero => exact ⟨0, 0, fun _ h => by simp at h, by simp⟩
+  | add x y hx hy =>
+    obtain ⟨Bx, zx, hzx, hrx⟩ := hx
+    obtain ⟨By, zy, hzy, hry⟩ := hy
+    refine ⟨Bx + By, zx + zy, ?_, ?_⟩
+    · intro p hp
+      rcases Finset.mem_union.mp (Finsupp.support_add hp) with h1 | h2
+      · exact hzx p h1
+      · exact hzy p h2
+    · rw [map_add, ← hrx, ← hry]; abel
+  | single p q =>
+    obtain ⟨B, z', hz', hr⟩ := t4t_z2_reduce_single p.2.natAbs p.1 p.2 le_rfl
+    refine ⟨q • B, q • z', ?_, ?_⟩
+    · intro r hr'
+      exact hz' r (Finsupp.support_smul hr')
+    · rw [single_eq_smul p q, map_smul, ← hr, smul_sub]
+
+lemma t4t_z2_cycle_null (z : T4Z2) (hz : t4t_zb2 z = 0) : ∃ B : T4Z3, z = t4t_zb3 B := by
+  obtain ⟨B₁, z', hz', hrel⟩ := t4t_z2_reduce_chain z
+  have hz'C : t4t_zb2 z' = 0 := by
+    have h1 : t4t_zb2 (z - z') = t4t_zb2 (t4t_zb3 B₁) := congrArg t4t_zb2 hrel
+    rw [map_sub, hz, zero_sub, t4t_zb2_zb3, neg_eq_zero] at h1
+    exact h1
+  have hno_pos : ∀ p ∈ z'.support, p.2 = 1 → ¬ (0 < p.1) := by
+    by_contra h
+    push Not at h
+    let S := z'.support.filter (fun p : ℤ × ℤ => 0 < p.1 ∧ p.2 = 1)
+    have hSne : S.Nonempty := by
+      obtain ⟨p, hp, hp2, hp1⟩ := h
+      exact ⟨p, Finset.mem_filter.mpr ⟨hp, hp1, hp2⟩⟩
+    obtain ⟨pM, hpM, hmax⟩ := S.exists_max_image Prod.fst hSne
+    have hpM_f := Finset.mem_filter.mp hpM
+    have h0 : (t4t_zb2 z') (pM.1 + 1) = 0 := by rw [hz'C]; simp
+    have heval : (t4t_zb2 z') (pM.1 + 1) = - z' pM := by
+      conv_lhs => rw [← Finsupp.sum_single z', Finsupp.sum, map_sum, Finsupp.finsetSum_apply]
+      have hterm : ∀ p ∈ z'.support,
+          (t4t_zb2 (Finsupp.single p (z' p))) (pM.1 + 1) =
+            if p = pM then - z' pM else 0 := by
+        intro p hp
+        rw [single_eq_smul p (z' p), map_smul, Finsupp.smul_apply, smul_eq_mul]
+        dsimp only [t4t_zb2]
+        rw [Finsupp.linearCombination_single, one_smul]
+        simp only [Finsupp.sub_apply, Finsupp.add_apply, Finsupp.single_apply]
+        rcases hz' p hp with rfl | hp2
+        · have h1 : (0 : ℤ) ≠ pM.1 + 1 := by omega
+          have hne0 : ((0 : ℤ), (0 : ℤ)) ≠ pM := by
+            intro he; rw [← he] at hpM_f; omega
+          simp [h1, hne0]
+        · have hne1 : p.2 ≠ pM.1 + 1 := by omega
+          have hne3 : p.1 ≠ pM.1 + 1 := by
+            intro heq
+            have hmem : p ∈ S := Finset.mem_filter.mpr ⟨hp, by omega, hp2⟩
+            have := hmax p hmem
+            omega
+          simp only [hne1, ↓reduceIte, hne3, add_zero]
+          by_cases heqp : p = pM
+          · subst heqp
+            simp [hp2]
+          · have hne2 : p.1 + p.2 ≠ pM.1 + 1 := by
+              intro heq
+              apply heqp
+              ext <;> omega
+            simp [hne2, heqp]
+      rw [Finset.sum_congr rfl hterm, Finset.sum_ite_eq', if_pos hpM_f.1]
+    rw [heval] at h0
+    have hne : z' pM ≠ 0 := Finsupp.mem_support_iff.mp hpM_f.1
+    exact hne (neg_eq_zero.mp h0)
+  have hno_neg : ∀ p ∈ z'.support, p.2 = 1 → ¬ (p.1 < 0) := by
+    by_contra h
+    push Not at h
+    let S := z'.support.filter (fun p : ℤ × ℤ => p.1 < 0 ∧ p.2 = 1)
+    have hSne : S.Nonempty := by
+      obtain ⟨p, hp, hp2, hp1⟩ := h
+      exact ⟨p, Finset.mem_filter.mpr ⟨hp, hp1, hp2⟩⟩
+    obtain ⟨pm, hpm, hmin⟩ := S.exists_min_image Prod.fst hSne
+    have hpm_f := Finset.mem_filter.mp hpm
+    have h0 : (t4t_zb2 z') pm.1 = 0 := by rw [hz'C]; simp
+    have heval : (t4t_zb2 z') pm.1 = z' pm := by
+      conv_lhs => rw [← Finsupp.sum_single z', Finsupp.sum, map_sum, Finsupp.finsetSum_apply]
+      have hterm : ∀ p ∈ z'.support,
+          (t4t_zb2 (Finsupp.single p (z' p))) pm.1 =
+            if p = pm then z' pm else 0 := by
+        intro p hp
+        rw [single_eq_smul p (z' p), map_smul, Finsupp.smul_apply, smul_eq_mul]
+        dsimp only [t4t_zb2]
+        rw [Finsupp.linearCombination_single, one_smul]
+        simp only [Finsupp.sub_apply, Finsupp.add_apply, Finsupp.single_apply]
+        rcases hz' p hp with rfl | hp2
+        · have h1 : (0 : ℤ) ≠ pm.1 := by omega
+          have hne0 : ((0 : ℤ), (0 : ℤ)) ≠ pm := by
+            intro he; rw [← he] at hpm_f; omega
+          simp [h1, hne0]
+        · have hne1 : p.2 ≠ pm.1 := by omega
+          have hne2 : p.1 + p.2 ≠ pm.1 := by
+            intro heq
+            have hmem : p ∈ S := Finset.mem_filter.mpr ⟨hp, by omega, hp2⟩
+            have := hmin p hmem
+            omega
+          simp only [hne1, ↓reduceIte, hne2, zero_sub, neg_zero, zero_add]
+          by_cases heqp : p = pm
+          · subst heqp; simp
+          · have hne3 : p.1 ≠ pm.1 := by
+              intro heq; apply heqp; ext <;> omega
+            simp [hne3, heqp]
+      rw [Finset.sum_congr rfl hterm, Finset.sum_ite_eq', if_pos hpm_f.1]
+    rw [heval] at h0
+    exact Finsupp.mem_support_iff.mp hpm_f.1 h0
+  have hsub01 : ∀ p ∈ z'.support, p = (0, 0) ∨ p = (0, 1) := by
+    intro p hp
+    rcases hz' p hp with h00 | hp2
+    · exact Or.inl h00
+    · right
+      have h1 := hno_pos p hp hp2
+      have h2 := hno_neg p hp hp2
+      ext <;> omega
+  have hz'_eq : z' = z' (0, 0) • Finsupp.single ((0 : ℤ), (0 : ℤ)) 1 +
+      z' (0, 1) • Finsupp.single ((0 : ℤ), (1 : ℤ)) 1 := by
+    ext p
+    simp only [Finsupp.add_apply, Finsupp.smul_apply, Finsupp.single_apply, smul_eq_mul]
+    by_cases hp : p ∈ z'.support
+    · rcases hsub01 p hp with rfl | rfl <;> simp
+    · have hp0 : z' p = 0 := by
+        by_contra hne
+        exact hp (Finsupp.mem_support_iff.mpr hne)
+      rw [hp0]
+      by_cases h00 : (0, 0) = p <;> by_cases h01 : (0, 1) = p <;> simp_all
+  have h01_diff : Finsupp.single ((0 : ℤ), (1 : ℤ)) 1 - Finsupp.single ((0 : ℤ), (0 : ℤ)) 1 =
+      t4t_zb3 (Finsupp.single (0, 0, 1) 1) := by
+    simp [t4t_zb3]
+  have hz'0 : z' (0, 0) + z' (0, 1) = 0 := by
+    have hbd : t4t_zb2 (z' (0, 0) • Finsupp.single ((0 : ℤ), (0 : ℤ)) 1 +
+        z' (0, 1) • Finsupp.single ((0 : ℤ), (1 : ℤ)) 1) = 0 := by
+      rw [← hz'_eq]; exact hz'C
+    have h0 := congrArg (fun f : T4Z1 => f 0) hbd
+    simp [t4t_zb2] at h0
+    linarith
+  have hz'_eq2 : z' = z' (0, 1) • (Finsupp.single ((0 : ℤ), (1 : ℤ)) 1 -
+      Finsupp.single ((0 : ℤ), (0 : ℤ)) 1) := by
+    rw [hz'_eq]
+    have hneg : z' (0, 0) = - z' (0, 1) := by linarith
+    rw [hneg]
+    ext p
+    simp only [Finsupp.add_apply, Finsupp.sub_apply, Finsupp.smul_apply, Finsupp.single_apply,
+      smul_eq_mul]
+    by_cases h00 : (0, 0) = p
+    · subst h00
+      have hne : ((0 : ℤ), (1 : ℤ)) ≠ (0, 0) := by intro h; cases h
+      simp [hne]
+    · by_cases h01 : (0, 1) = p
+      · subst h01
+        simp [h00]
+      · simp [h00, h01]
+  rw [hz'_eq2, h01_diff, ← map_smul] at hrel
+  refine ⟨B₁ + z' (0, 1) • Finsupp.single (0, 0, 1) 1, ?_⟩
+  rw [map_add, ← hrel]
+  abel
+
+lemma t4t_1d_cycle_null (k : Fin 4) (z : T4Bar2) (hz : t4t_barB2 z = 0)
+    (hsupp : ∀ p ∈ z.support, ∀ j ≠ k, p.1 j = 0 ∧ p.2 j = 0) :
+    ∃ b : T4Bar3, z = t4t_barB3 b := by
+  let ι : ℤ →+ Fin 4 → ℤ :=
+    { toFun := fun n j => if j = k then n else 0
+      map_zero' := by funext j; simp
+      map_add' := fun x y => by
+        funext j
+        by_cases hjk : j = k <;> simp [hjk] }
+  let map2 : T4Z2 →ₗ[ℚ] T4Bar2 := Finsupp.lmapDomain ℚ ℚ (fun p => (ι p.1, ι p.2))
+  let map3 : T4Z3 →ₗ[ℚ] T4Bar3 := Finsupp.lmapDomain ℚ ℚ (fun p => (ι p.1, ι p.2.1, ι p.2.2))
+  let map1 : T4Z1 →ₗ[ℚ] T4Bar1 := Finsupp.lmapDomain ℚ ℚ ι
+  let z₁ : T4Z2 := ∑ p ∈ z.support, Finsupp.single (p.1 k, p.2 k) (z p)
+  have hz_eq : z = map2 z₁ := by
+    dsimp only [z₁]
+    rw [map_sum]
+    conv_lhs => rw [← Finsupp.sum_single z, Finsupp.sum]
+    refine Finset.sum_congr rfl fun p hp => ?_
+    simp only [map2, Finsupp.lmapDomain_apply, Finsupp.mapDomain_single]
+    congr 1
+    refine Prod.ext (funext fun j => ?_) (funext fun j => ?_)
+    · by_cases hjk : j = k
+      · subst hjk; dsimp [ι]; simp
+      · dsimp [ι]; simp [hjk, (hsupp p hp j hjk).1]
+    · by_cases hjk : j = k
+      · subst hjk; dsimp [ι]; simp
+      · dsimp [ι]; simp [hjk, (hsupp p hp j hjk).2]
+  have h1 : t4t_barB2 (map2 z₁) = map1 (t4t_zb2 z₁) := by
+    clear hz hz_eq hsupp
+    induction z₁ using Finsupp.induction_linear with
+    | zero => simp
+    | add a b ha hb => simp only [map_add, ha, hb]
+    | single p q =>
+      rw [single_eq_smul p q, map_smul, map_smul, map_smul, map_smul]
+      congr 1
+      simp only [map2, map1, t4t_barB2, t4t_zb2, Finsupp.lmapDomain_apply, Finsupp.mapDomain_single,
+        Finsupp.linearCombination_single, one_smul, map_add, map_sub]
+  have h3 : ∀ B : T4Z3, t4t_barB3 (map3 B) = map2 (t4t_zb3 B) := by
+    intro B
+    clear hz hz_eq hsupp
+    induction B using Finsupp.induction_linear with
+    | zero => simp
+    | add a b ha hb => simp only [map_add, ha, hb]
+    | single p q =>
+      rw [single_eq_smul p q, map_smul, map_smul, map_smul, map_smul]
+      congr 1
+      simp only [map3, map2, t4t_barB3, t4t_zb3, Finsupp.lmapDomain_apply, Finsupp.mapDomain_single,
+        Finsupp.linearCombination_single, one_smul, map_add, map_sub]
+  have hι_inj : Function.Injective ι := by
+    intro a b h
+    have := congrFun h k
+    simpa [ι] using this
+  have hz₁_cyc : t4t_zb2 z₁ = 0 := by
+    apply Finsupp.mapDomain_injective hι_inj
+    change map1 (t4t_zb2 z₁) = map1 0
+    rw [← h1, ← hz_eq, hz, map_zero]
+  obtain ⟨B, hB⟩ := t4t_z2_cycle_null z₁ hz₁_cyc
+  refine ⟨map3 B, ?_⟩
+  rw [h3, ← hB, ← hz_eq]
+
+lemma t4t_barT_zero_left (c : Fin 4 → ℤ) :
+    ∃ b : T4Bar3, t4t_barT 0 c = t4t_barB3 b := by
+  have h := t4t_barT_add_left 0 0 c
+  rw [zero_add] at h
+  have h' : t4t_barT 0 c = - t4t_barB3 (- (Finsupp.single (0, 0, c) 1 -
+      Finsupp.single (0, c, 0) 1 + Finsupp.single (c, 0, 0) 1)) := by
+    calc
+      t4t_barT 0 c = - (t4t_barT 0 c - t4t_barT 0 c - t4t_barT 0 c) := by abel
+      _ = _ := by rw [h]
+  rw [h', ← map_neg]
+  exact ⟨_, rfl⟩
+
+lemma t4t_barT_neg_left (a c : Fin 4 → ℤ) :
+    ∃ b : T4Bar3, t4t_barT (-a) c + t4t_barT a c = t4t_barB3 b := by
+  have h := t4t_barT_add_left a (-a) c
+  rw [add_neg_cancel] at h
+  obtain ⟨b0, hb0⟩ := t4t_barT_zero_left c
+  refine ⟨b0 - (- (Finsupp.single (a, -a, c) 1 - Finsupp.single (a, c, -a) 1 +
+    Finsupp.single (c, a, -a) 1)), ?_⟩
+  rw [map_sub, ← hb0, ← h]
+  abel
+
+lemma t4t_barT_smul_left (n : ℤ) (a c : Fin 4 → ℤ) :
+    ∃ b : T4Bar3, t4t_barT (n • a) c - (n : ℚ) • t4t_barT a c = t4t_barB3 b := by
+  have hnat : ∀ m : ℕ, ∃ b : T4Bar3,
+      t4t_barT ((m : ℤ) • a) c - ((m : ℤ) : ℚ) • t4t_barT a c = t4t_barB3 b := by
+    intro m
+    induction m with
+    | zero =>
+      simpa using t4t_barT_zero_left c
+    | succ m ih =>
+      obtain ⟨bm, hbm⟩ := ih
+      have hadd := t4t_barT_add_left ((m : ℤ) • a) a c
+      have hsm : ((m + 1 : ℕ) : ℤ) • a = (m : ℤ) • a + a := by
+        rw [Nat.cast_add, Nat.cast_one, add_smul, one_smul]
+      have hqm : (((m + 1 : ℕ) : ℤ) : ℚ) • t4t_barT a c =
+          ((m : ℤ) : ℚ) • t4t_barT a c + t4t_barT a c := by
+        push_cast; rw [add_smul, one_smul]
+      rw [hsm, hqm]
+      refine ⟨bm + (- (Finsupp.single ((m : ℤ) • a, a, c) 1 -
+        Finsupp.single ((m : ℤ) • a, c, a) 1 + Finsupp.single (c, (m : ℤ) • a, a) 1)), ?_⟩
+      rw [map_add, ← hbm, ← hadd]
+      abel
+  rcases Int.eq_nat_or_neg n with ⟨m, rfl | rfl⟩
+  · exact hnat m
+  · obtain ⟨bm, hbm⟩ := hnat m
+    obtain ⟨bneg, hbneg⟩ := t4t_barT_neg_left ((m : ℤ) • a) c
+    have hsm : (-(m : ℤ)) • a = -((m : ℤ) • a) := neg_smul _ _
+    have hqm : ((-(m : ℤ) : ℤ) : ℚ) • t4t_barT a c = -(((m : ℤ) : ℚ) • t4t_barT a c) := by
+      push_cast; rw [neg_smul]
+    rw [hsm, hqm]
+    refine ⟨bneg - bm, ?_⟩
+    rw [map_sub, ← hbneg, ← hbm]
+    abel
+
+lemma t4t_barT_split_left (x y : Fin 4 → ℤ) :
+    ∃ b : T4Bar3,
+      t4t_barT x y - ∑ i : Fin 4, (x i : ℚ) • t4t_barT (Pi.single i 1) y = t4t_barB3 b := by
+  let e0 : Fin 4 → ℤ := Pi.single (0 : Fin 4) (1 : ℤ)
+  let e1 : Fin 4 → ℤ := Pi.single (1 : Fin 4) (1 : ℤ)
+  let e2 : Fin 4 → ℤ := Pi.single (2 : Fin 4) (1 : ℤ)
+  let e3 : Fin 4 → ℤ := Pi.single (3 : Fin 4) (1 : ℤ)
+  have hdecomp : x = ((x 0 • e0 + x 1 • e1) + x 2 • e2) + x 3 • e3 := by
+    funext i; fin_cases i <;> simp [e0, e1, e2, e3]
+  obtain ⟨b0, hb0⟩ := t4t_barT_smul_left (x 0) e0 y
+  obtain ⟨b1, hb1⟩ := t4t_barT_smul_left (x 1) e1 y
+  obtain ⟨b2, hb2⟩ := t4t_barT_smul_left (x 2) e2 y
+  obtain ⟨b3, hb3⟩ := t4t_barT_smul_left (x 3) e3 y
+  let k01 : T4Bar3 := - (Finsupp.single (x 0 • e0, x 1 • e1, y) 1 -
+    Finsupp.single (x 0 • e0, y, x 1 • e1) 1 +
+    Finsupp.single (y, x 0 • e0, x 1 • e1) 1)
+  let k012 : T4Bar3 := - (Finsupp.single (x 0 • e0 + x 1 • e1, x 2 • e2, y) 1 -
+    Finsupp.single (x 0 • e0 + x 1 • e1, y, x 2 • e2) 1 +
+    Finsupp.single (y, x 0 • e0 + x 1 • e1, x 2 • e2) 1)
+  let k0123 : T4Bar3 := - (Finsupp.single ((x 0 • e0 + x 1 • e1) + x 2 • e2, x 3 • e3, y) 1 -
+    Finsupp.single ((x 0 • e0 + x 1 • e1) + x 2 • e2, y, x 3 • e3) 1 +
+    Finsupp.single (y, (x 0 • e0 + x 1 • e1) + x 2 • e2, x 3 • e3) 1)
+  have h01 : t4t_barT (x 0 • e0 + x 1 • e1) y - t4t_barT (x 0 • e0) y - t4t_barT (x 1 • e1) y =
+      t4t_barB3 k01 :=
+    t4t_barT_add_left _ _ _
+  have h012 : t4t_barT ((x 0 • e0 + x 1 • e1) + x 2 • e2) y -
+      t4t_barT (x 0 • e0 + x 1 • e1) y - t4t_barT (x 2 • e2) y = t4t_barB3 k012 :=
+    t4t_barT_add_left _ _ _
+  have h0123 : t4t_barT (((x 0 • e0 + x 1 • e1) + x 2 • e2) + x 3 • e3) y -
+      t4t_barT ((x 0 • e0 + x 1 • e1) + x 2 • e2) y - t4t_barT (x 3 • e3) y = t4t_barB3 k0123 :=
+    t4t_barT_add_left _ _ _
+  rw [← hdecomp] at h0123
+  refine ⟨b0 + b1 + b2 + b3 + k01 + k012 + k0123, ?_⟩
+  rw [Fin.sum_univ_four, map_add, map_add, map_add, map_add, map_add, map_add,
+    ← hb0, ← hb1, ← hb2, ← hb3, ← h01, ← h012, ← h0123]
+  change t4t_barT x y - ((x 0 : ℚ) • t4t_barT e0 y + (x 1 : ℚ) • t4t_barT e1 y +
+    (x 2 : ℚ) • t4t_barT e2 y + (x 3 : ℚ) • t4t_barT e3 y) = _
+  abel
+
+lemma t4t_barT_bilinear (u v : Fin 4 → ℤ) :
+    ∃ (q : Fin 4 → Fin 4 → ℚ) (b : T4Bar3),
+      t4t_barT u v - ∑ a : Fin 4, ∑ c : Fin 4,
+        (if a < c then q a c • t4t_barT (Pi.single a 1) (Pi.single c 1) else 0) = t4t_barB3 b := by
+  obtain ⟨bu, hbu⟩ := t4t_barT_split_left u v
+  have hcoord : ∀ i : Fin 4, ∃ bi : T4Bar3,
+      t4t_barT (Pi.single i 1) v -
+        ∑ j : Fin 4, (-(v j : ℚ)) • t4t_barT (Pi.single j 1) (Pi.single i 1) = t4t_barB3 bi := by
+    intro i
+    obtain ⟨bi, hbi⟩ := t4t_barT_split_left v (Pi.single i 1)
+    refine ⟨-bi, ?_⟩
+    rw [map_neg, ← hbi, t4t_barT_skew (Pi.single i 1) v]
+    simp only [neg_smul, Finset.sum_neg_distrib]
+    abel
+  choose bi hbi using hcoord
+  let T : Fin 4 → Fin 4 → T4Bar2 := fun a c => t4t_barT (Pi.single a 1) (Pi.single c 1)
+  have h1 : t4t_barT u v - ∑ i : Fin 4, ∑ j : Fin 4, ((u i : ℚ) * (v j : ℚ)) • T i j =
+      t4t_barB3 (bu + ∑ i : Fin 4, (u i : ℚ) • bi i) := by
+    rw [map_add, map_sum]
+    simp_rw [map_smul]
+    have hbi' : ∑ i : Fin 4, (u i : ℚ) • t4t_barB3 (bi i) =
+        ∑ i : Fin 4, (u i : ℚ) • t4t_barT (Pi.single i 1) v -
+          ∑ i : Fin 4, (u i : ℚ) • ∑ j : Fin 4, (-(v j : ℚ)) • T j i := by
+      rw [← Finset.sum_sub_distrib]
+      refine Finset.sum_congr rfl fun i _ => ?_
+      rw [← hbi i, smul_sub]
+    rw [hbi', ← hbu]
+    have hswap : ∑ i : Fin 4, (u i : ℚ) • ∑ j : Fin 4, (-(v j : ℚ)) • T j i =
+        ∑ i : Fin 4, ∑ j : Fin 4, ((u i : ℚ) * (v j : ℚ)) • T i j := by
+      refine Finset.sum_congr rfl fun i _ => ?_
+      rw [Finset.smul_sum]
+      refine Finset.sum_congr rfl fun j _ => ?_
+      have hsk : T j i = - T i j := t4t_barT_skew _ _
+      simp only [hsk, smul_neg, neg_smul, neg_neg, smul_smul]
+    rw [hswap]
+    abel
+  let q : Fin 4 → Fin 4 → ℚ := fun a c => (u a : ℚ) * (v c : ℚ) - (u c : ℚ) * (v a : ℚ)
+  have h2 : ∑ i : Fin 4, ∑ j : Fin 4, ((u i : ℚ) * (v j : ℚ)) • T i j =
+      ∑ a : Fin 4, ∑ c : Fin 4, (if a < c then q a c • T a c else 0) := by
+    simp only [Fin.sum_univ_four]
+    have h00 : T 0 0 = 0 := t4t_barT_self _
+    have h11 : T 1 1 = 0 := t4t_barT_self _
+    have h22 : T 2 2 = 0 := t4t_barT_self _
+    have h33 : T 3 3 = 0 := t4t_barT_self _
+    have h10 : T 1 0 = - T 0 1 := t4t_barT_skew _ _
+    have h20 : T 2 0 = - T 0 2 := t4t_barT_skew _ _
+    have h30 : T 3 0 = - T 0 3 := t4t_barT_skew _ _
+    have h21 : T 2 1 = - T 1 2 := t4t_barT_skew _ _
+    have h31 : T 3 1 = - T 1 3 := t4t_barT_skew _ _
+    have h32 : T 3 2 = - T 2 3 := t4t_barT_skew _ _
+    simp only [h00, h11, h22, h33, h10, h20, h30, h21, h31, h32, smul_zero, smul_neg, sub_smul,
+      q, Fin.lt_def, Fin.isValue]
+    have hlt01 : (0 : Fin 4).val < (1 : Fin 4).val := by omega
+    have hlt02 : (0 : Fin 4).val < (2 : Fin 4).val := by omega
+    have hlt03 : (0 : Fin 4).val < (3 : Fin 4).val := by omega
+    have hlt12 : (1 : Fin 4).val < (2 : Fin 4).val := by omega
+    have hlt13 : (1 : Fin 4).val < (3 : Fin 4).val := by omega
+    have hlt23 : (2 : Fin 4).val < (3 : Fin 4).val := by omega
+    have hn10 : ¬ (1 : Fin 4).val < (0 : Fin 4).val := by omega
+    have hn20 : ¬ (2 : Fin 4).val < (0 : Fin 4).val := by omega
+    have hn30 : ¬ (3 : Fin 4).val < (0 : Fin 4).val := by omega
+    have hn21 : ¬ (2 : Fin 4).val < (1 : Fin 4).val := by omega
+    have hn31 : ¬ (3 : Fin 4).val < (1 : Fin 4).val := by omega
+    have hn32 : ¬ (3 : Fin 4).val < (2 : Fin 4).val := by omega
+    simp only [lt_self_iff_false, hlt01, hlt02, hlt03, hlt12, hlt13, hlt23,
+      hn10, hn20, hn30, hn21, hn31, hn32, ↓reduceIte]
+    abel
+  rw [h2] at h1
+  exact ⟨q, _, h1⟩
+
+lemma t4t_cross_sum_span (z : T4Bar2) (f g : (Fin 4 → ℤ) → (Fin 4 → ℤ)) :
+    ∃ (q : Fin 4 → Fin 4 → ℚ) (b : T4Bar3),
+      (Finsupp.linearCombination ℚ fun r : (Fin 4 → ℤ) × (Fin 4 → ℤ) =>
+          t4t_barT (f r.1) (g r.2)) z -
+        ∑ a : Fin 4, ∑ c : Fin 4,
+          (if a < c then q a c • t4t_barT (Pi.single a 1) (Pi.single c 1) else 0) =
+        t4t_barB3 b := by
+  induction z using Finsupp.induction_linear with
+  | zero =>
+    refine ⟨0, 0, ?_⟩
+    simp
+  | add x y hx hy =>
+    obtain ⟨qx, bx, hbx⟩ := hx
+    obtain ⟨qy, by_, hby⟩ := hy
+    refine ⟨fun a c => qx a c + qy a c, bx + by_, ?_⟩
+    rw [map_add, map_add, ← hbx, ← hby]
+    have hsum : ∑ a : Fin 4, ∑ c : Fin 4,
+          (if a < c then (qx a c + qy a c) • t4t_barT (Pi.single a 1) (Pi.single c 1) else 0) =
+        (∑ a : Fin 4, ∑ c : Fin 4,
+          (if a < c then qx a c • t4t_barT (Pi.single a 1) (Pi.single c 1) else 0)) +
+        (∑ a : Fin 4, ∑ c : Fin 4,
+          (if a < c then qy a c • t4t_barT (Pi.single a 1) (Pi.single c 1) else 0)) := by
+      rw [← Finset.sum_add_distrib]
+      refine Finset.sum_congr rfl fun a _ => ?_
+      rw [← Finset.sum_add_distrib]
+      refine Finset.sum_congr rfl fun c _ => ?_
+      split_ifs <;> simp [add_smul]
+    rw [hsum]
+    abel
+  | single r s =>
+    obtain ⟨q, b, hb⟩ := t4t_barT_bilinear (f r.1) (g r.2)
+    refine ⟨fun a c => s * q a c, s • b, ?_⟩
+    rw [single_eq_smul r s, map_smul, map_smul, Finsupp.linearCombination_single, one_smul, ← hb,
+      smul_sub]
+    congr 1
+    rw [Finset.smul_sum]
+    refine Finset.sum_congr rfl fun a _ => ?_
+    rw [Finset.smul_sum]
+    refine Finset.sum_congr rfl fun c _ => ?_
+    split_ifs <;> simp [smul_smul]
+
+lemma t4t_bar2_span (z : T4Bar2) (hz : t4t_barB2 z = 0) :
+    ∃ (q : Fin 4 → Fin 4 → ℚ) (b : T4Bar3),
+      z - ∑ a : Fin 4, ∑ c : Fin 4,
+        (if a < c then q a c • t4t_barT (Pi.single a 1) (Pi.single c 1) else 0) = t4t_barB3 b := by
+  let pRest : ℕ → ((Fin 4 → ℤ) →+ (Fin 4 → ℤ)) := fun n =>
+    { toFun := fun x i => if n ≤ i.val then x i else 0
+      map_zero' := by funext i; simp
+      map_add' := fun x y => by funext i; simp only [Pi.add_apply]; split_ifs <;> simp }
+  let qCoord : Fin 4 → ((Fin 4 → ℤ) →+ (Fin 4 → ℤ)) := fun k =>
+    { toFun := fun x i => if i = k then x i else 0
+      map_zero' := by funext i; simp
+      map_add' := fun x y => by funext i; simp only [Pi.add_apply]; split_ifs <;> simp }
+  let pComp : Fin 4 → ((Fin 4 → ℤ) →+ (Fin 4 → ℤ)) := fun k =>
+    { toFun := fun x i => if i = k then 0 else x i
+      map_zero' := by funext i; simp
+      map_add' := fun x y => by funext i; simp only [Pi.add_apply]; split_ifs <;> simp }
+  have hstep : ∀ (k : Fin 4) (w : T4Bar2), t4t_barB2 w = 0 →
+      ∃ (q : Fin 4 → Fin 4 → ℚ) (b : T4Bar3),
+        t4t_barMap2 (pRest k.val) w - t4t_barMap2 (pRest (k.val + 1)) w -
+          ∑ a : Fin 4, ∑ c : Fin 4,
+            (if a < c then q a c • t4t_barT (Pi.single a 1) (Pi.single c 1) else 0) =
+          t4t_barB3 b := by
+    intro k w hw
+    let wk := t4t_barMap2 (pRest k.val) w
+    have hwkC : t4t_barB2 wk = 0 := by
+      dsimp only [wk]
+      rw [t4t_barB2_barMap2, hw, map_zero]
+    have hpq : ∀ x, pComp k x + qCoord k x = x := by
+      intro x; funext i; dsimp [pComp, qCoord]; split_ifs <;> simp
+    obtain ⟨bEZ, hbEZ⟩ := t4t_ez_prism (pComp k) (qCoord k) hpq wk hwkC
+    have hpComp_eq : t4t_barMap2 (pComp k) wk = t4t_barMap2 (pRest (k.val + 1)) w := by
+      dsimp only [wk]
+      clear hwkC hbEZ hw
+      induction w using Finsupp.induction_linear with
+      | zero => simp
+      | add x y hx hy => simp only [map_add, hx, hy]
+      | single p s =>
+        simp only [t4t_barMap2, Finsupp.lmapDomain_apply, Finsupp.mapDomain_single]
+        congr 1
+        refine Prod.ext (funext fun i => ?_) (funext fun i => ?_)
+        · dsimp [pComp, pRest]
+          by_cases hik : i = k
+          · subst i
+            have hnot : ¬ (k.val + 1 ≤ k.val) := by omega
+            simp [hnot]
+          · have hne : i.val ≠ k.val := fun h => hik (Fin.ext h)
+            by_cases hk : k.val ≤ i.val
+            · have hk1 : k.val + 1 ≤ i.val := by omega
+              simp [hik, hk, hk1]
+            · have hnot : ¬ (k.val + 1 ≤ i.val) := by omega
+              simp [hik, hk, hnot]
+        · dsimp [pComp, pRest]
+          by_cases hik : i = k
+          · subst i
+            have hnot : ¬ (k.val + 1 ≤ k.val) := by omega
+            simp [hnot]
+          · have hne : i.val ≠ k.val := fun h => hik (Fin.ext h)
+            by_cases hk : k.val ≤ i.val
+            · have hk1 : k.val + 1 ≤ i.val := by omega
+              simp [hik, hk, hk1]
+            · have hnot : ¬ (k.val + 1 ≤ i.val) := by omega
+              simp [hik, hk, hnot]
+    have h1dC : t4t_barB2 (t4t_barMap2 (qCoord k) wk) = 0 := by
+      rw [t4t_barB2_barMap2, hwkC, map_zero]
+    have h1d_supp : ∀ r ∈ (t4t_barMap2 (qCoord k) wk).support,
+        ∀ j ≠ k, r.1 j = 0 ∧ r.2 j = 0 := by
+      intro r hr j hj
+      dsimp only [t4t_barMap2] at hr
+      rw [Finsupp.lmapDomain_apply] at hr
+      obtain ⟨p, _, rfl⟩ := Finset.mem_image.mp (Finsupp.mapDomain_support hr)
+      simp [qCoord, hj]
+    obtain ⟨b1d, hb1d⟩ := t4t_1d_cycle_null k (t4t_barMap2 (qCoord k) wk) h1dC h1d_supp
+    obtain ⟨q, bcross, hbcross⟩ := t4t_cross_sum_span wk (qCoord k) (pComp k)
+    refine ⟨q, bEZ + b1d + bcross, ?_⟩
+    rw [map_add, map_add, ← hbEZ, ← hb1d, ← hbcross, hpComp_eq]
+    abel
+  obtain ⟨q0, b0, hb0⟩ := hstep 0 z hz
+  obtain ⟨q1, b1, hb1⟩ := hstep 1 z hz
+  obtain ⟨q2, b2, hb2⟩ := hstep 2 z hz
+  obtain ⟨q3, b3, hb3⟩ := hstep 3 z hz
+  have hp0 : t4t_barMap2 (pRest 0) z = z := by
+    clear hb0 hb1 hb2 hb3 hz
+    induction z using Finsupp.induction_linear with
+    | zero => simp
+    | add x y hx hy => simp only [map_add, hx, hy]
+    | single p s =>
+      simp only [t4t_barMap2, Finsupp.lmapDomain_apply, Finsupp.mapDomain_single]
+      congr 1
+  have hp4 : t4t_barMap2 (pRest 4) z = 0 := by
+    have hz4C : t4t_barB2 (t4t_barMap2 (pRest 4) z) = 0 := by
+      rw [t4t_barB2_barMap2, hz, map_zero]
+    have hsupp : ∀ r ∈ (t4t_barMap2 (pRest 4) z).support, r = (0, 0) := by
+      intro r hr
+      dsimp only [t4t_barMap2] at hr
+      rw [Finsupp.lmapDomain_apply] at hr
+      obtain ⟨p, _, rfl⟩ := Finset.mem_image.mp (Finsupp.mapDomain_support hr)
+      refine Prod.ext (funext fun i => ?_) (funext fun i => ?_)
+      · have : ¬ (4 ≤ i.val) := by omega
+        simp [pRest, this]
+      · have : ¬ (4 ≤ i.val) := by omega
+        simp [pRest, this]
+    have hz4_eq : t4t_barMap2 (pRest 4) z =
+        (t4t_barMap2 (pRest 4) z) (0, 0) • Finsupp.single ((0 : Fin 4 → ℤ), (0 : Fin 4 → ℤ)) 1 := by
+      ext r
+      simp only [Finsupp.smul_apply, Finsupp.single_apply, smul_eq_mul]
+      by_cases hr : r ∈ (t4t_barMap2 (pRest 4) z).support
+      · rw [hsupp r hr]; simp
+      · have hr0 : (t4t_barMap2 (pRest 4) z) r = 0 := by
+          by_contra hne; exact hr (Finsupp.mem_support_iff.mpr hne)
+        rw [hr0]
+        by_cases h00 : (0, 0) = r <;> simp_all
+    have hz4_coeff : (t4t_barMap2 (pRest 4) z) (0, 0) = 0 := by
+      have h0 := congrArg (fun f : T4Bar1 => f 0) hz4C
+      rw [hz4_eq, map_smul] at h0
+      simp [t4t_barB2] at h0
+      exact h0
+    rw [hz4_eq, hz4_coeff, zero_smul]
+  refine ⟨fun a c => q0 a c + q1 a c + q2 a c + q3 a c, b0 + b1 + b2 + b3, ?_⟩
+  have hsum : ∑ a : Fin 4, ∑ c : Fin 4,
+      (if a < c then (q0 a c + q1 a c + q2 a c + q3 a c) • t4t_barT (Pi.single a 1) (Pi.single c 1)
+        else 0) =
+      (∑ a : Fin 4, ∑ c : Fin 4,
+        (if a < c then q0 a c • t4t_barT (Pi.single a 1) (Pi.single c 1) else 0)) +
+      (∑ a : Fin 4, ∑ c : Fin 4,
+        (if a < c then q1 a c • t4t_barT (Pi.single a 1) (Pi.single c 1) else 0)) +
+      (∑ a : Fin 4, ∑ c : Fin 4,
+        (if a < c then q2 a c • t4t_barT (Pi.single a 1) (Pi.single c 1) else 0)) +
+      (∑ a : Fin 4, ∑ c : Fin 4,
+        (if a < c then q3 a c • t4t_barT (Pi.single a 1) (Pi.single c 1) else 0)) := by
+    simp only [← Finset.sum_add_distrib]
+    refine Finset.sum_congr rfl fun a _ => Finset.sum_congr rfl fun c _ => ?_
+    split_ifs <;> simp [add_smul, add_assoc]
+  rw [hsum, map_add, map_add, map_add, ← hb0, ← hb1, ← hb2, ← hb3]
+  change z - _ = (t4t_barMap2 (pRest 0) z - t4t_barMap2 (pRest 1) z - _) +
+    (t4t_barMap2 (pRest 1) z - t4t_barMap2 (pRest 2) z - _) +
+    (t4t_barMap2 (pRest 2) z - t4t_barMap2 (pRest 3) z - _) +
+    (t4t_barMap2 (pRest 3) z - t4t_barMap2 (pRest 4) z - _)
+  rw [hp0, hp4]
+  abel
+
+lemma t4t_realizeBar2_torus (a b : Fin 4) :
+    t4t_realizeBar2 (t4t_barT (Pi.single a 1) (Pi.single b 1)) = t4_torusCycle a b := by
+  unfold t4t_barT t4_torusCycle t4_torusR
+  simp only [map_sub, t4t_realizeBar2, Finsupp.lmapDomain_apply, Finsupp.mapDomain_single,
+    t4t_realize_single, pushChain_single]
+  have h1 : t4t_bar2 (Pi.single a (1 : ℤ)) (Pi.single b (1 : ℤ)) =
+      pushSimplex t4_exp4
+        (t4_affSimplex ![0, (Pi.single a (1 : ℝ) : Fin 4 → ℝ),
+          (Pi.single a (1 : ℝ) : Fin 4 → ℝ) + (Pi.single b (1 : ℝ) : Fin 4 → ℝ)]) := by
+    unfold t4t_bar2
+    have hv : ![0, t4t_z2r (Pi.single a (1 : ℤ)), t4t_z2r (Pi.single a (1 : ℤ) + Pi.single b (1 : ℤ))] =
+        ![0, (Pi.single a (1 : ℝ) : Fin 4 → ℝ),
+          (Pi.single a (1 : ℝ) : Fin 4 → ℝ) + (Pi.single b (1 : ℝ) : Fin 4 → ℝ)] := by
+      funext j i; fin_cases j <;> simp [t4t_z2r, Pi.single_apply]
+    rw [hv]
+  have h2 : t4t_bar2 (Pi.single b (1 : ℤ)) (Pi.single a (1 : ℤ)) =
+      pushSimplex t4_exp4
+        (t4_affSimplex ![0, (Pi.single b (1 : ℝ) : Fin 4 → ℝ),
+          (Pi.single a (1 : ℝ) : Fin 4 → ℝ) + (Pi.single b (1 : ℝ) : Fin 4 → ℝ)]) := by
+    unfold t4t_bar2
+    have hv : ![0, t4t_z2r (Pi.single b (1 : ℤ)), t4t_z2r (Pi.single b (1 : ℤ) + Pi.single a (1 : ℤ))] =
+        ![0, (Pi.single b (1 : ℝ) : Fin 4 → ℝ),
+          (Pi.single a (1 : ℝ) : Fin 4 → ℝ) + (Pi.single b (1 : ℝ) : Fin 4 → ℝ)] := by
+      funext j i; fin_cases j <;> simp [t4t_z2r, Pi.single_apply, add_comm]
+    rw [hv]
+  rw [h1, h2]
+
+theorem t4_torus_h2_span {c : Chain 2 (Fin 4 → ℂ)}
+    (hcX : ChainIn t4_T4 c) (hcS : IsSmoothChain c) (hcC : boundary 1 c = 0) :
+    ∃ (q : Fin 4 → Fin 4 → ℚ) (B : Chain 3 (Fin 4 → ℂ)),
+      ChainIn t4_T4 B ∧ IsSmoothChain B ∧
+      boundary 2 B = c - ∑ a : Fin 4, ∑ b : Fin 4, if a < b then q a b • t4_torusCycle a b else 0 := by
+  obtain ⟨v, B₁, hB₁X, hB₁S, hB₁bd⟩ := t4t_homotopy_to_affine hcX hcS hcC
+  have hvC : boundary 1 (pushChain t4_exp4 (t4_realize v)) = 0 := by
+    have hbd2 : boundary 1 (boundary 2 B₁) = 0 := cs_boundary_comp_boundary B₁
+    rw [hB₁bd, map_sub, hcC, zero_sub, neg_eq_zero] at hbd2
+    exact hbd2
+  obtain ⟨w, B₂, hB₂X, hB₂S, hB₂bd⟩ := t4t_floor_homotopy hvC
+  obtain ⟨z, hz_eq⟩ := t4t_int_vchain_to_bar2 w
+  have hzC : t4t_barB2 z = 0 := by
+    apply t4t_realizeBar1_injective
+    rw [← t4t_boundary_realizeBar2, ← hz_eq, map_zero]
+    have hbd2 : boundary 1 (boundary 2 B₂) = 0 := cs_boundary_comp_boundary B₂
+    rw [hB₂bd, map_sub, hvC, zero_sub, neg_eq_zero] at hbd2
+    exact hbd2
+  obtain ⟨q, b, hb⟩ := t4t_bar2_span z hzC
+  let B₃ : Chain 3 (Fin 4 → ℂ) := t4t_realizeBar3 b
+  refine ⟨q, B₁ + B₂ + B₃, ?_, ?_, ?_⟩
+  · exact p1a_chainIn_add (p1a_chainIn_add hB₁X hB₂X) (t4t_chainIn_realizeBar3 b)
+  · exact isSmoothChain_add (isSmoothChain_add hB₁S hB₂S) (t4t_isSmoothChain_realizeBar3 b)
+  · have hB₃bd : boundary 2 B₃ = pushChain t4_exp4 (t4_realize (vmap t4t_z2r w)) -
+        ∑ a : Fin 4, ∑ d : Fin 4, if a < d then q a d • t4_torusCycle a d else 0 := by
+      dsimp only [B₃]
+      rw [t4t_boundary_realizeBar3, ← hb, map_sub, ← hz_eq]
+      congr 1
+      rw [map_sum]
+      refine Finset.sum_congr rfl fun a _ => ?_
+      rw [map_sum]
+      refine Finset.sum_congr rfl fun d _ => ?_
+      split_ifs
+      · rw [map_smul, t4t_realizeBar2_torus]
+      · simp
+    rw [map_add, map_add, hB₁bd, hB₂bd, hB₃bd]
+    abel
+
+/-- Pushforward of `t4_torus_h2_span` along any smooth map `Φ : C(Fin 4 → ℂ, HSpace n)`
+sending `t4_T4` into `X`. -/
+theorem t4_torus_h2_pushforward {n : ℕ} {X : Set (HSpace n)}
+    (Φ : C(Fin 4 → ℂ, HSpace n)) (hΦ_cd : ∀ r : ℕ, ContDiff ℝ r Φ)
+    (hΦ_X : Set.MapsTo Φ t4_T4 X)
+    {c : Chain 2 (Fin 4 → ℂ)} (hcX : ChainIn t4_T4 c) (hcS : IsSmoothChain c)
+    (hcC : boundary 1 c = 0) :
+    ∃ (q : Fin 4 → Fin 4 → ℚ) (B : Chain 3 (HSpace n)),
+      ChainIn X B ∧ IsSmoothChain B ∧
+      boundary 2 B = pushChain Φ c -
+        ∑ a : Fin 4, ∑ b : Fin 4, if a < b then q a b • pushChain Φ (t4_torusCycle a b) else 0 := by
+  obtain ⟨q, B₀, hB₀X, hB₀S, hB₀bd⟩ := t4_torus_h2_span hcX hcS hcC
+  refine ⟨q, pushChain Φ B₀, chainIn_pushChain Φ hΦ_X hB₀X,
+    isSmoothChain_pushChain hΦ_cd hB₀S, ?_⟩
+  rw [boundary_pushChain, hB₀bd, map_sub, map_sum]
+  congr 1
+  refine Finset.sum_congr rfl fun a _ => ?_
+  rw [map_sum]
+  refine Finset.sum_congr rfl fun b _ => ?_
+  split_ifs
+  · exact map_smul _ _ _
+  · simp
+
+/-- Arbitrary smooth 2-cycles pushed forward from `t4_T4` into `X` via `Φ` have the same
+period against every smooth `2`-form closed along `X` as a rational combination of the six
+pushed-forward coordinate 2-tori. -/
+theorem t4_torus_h2_period_eq {n : ℕ} {X : Set (HSpace n)}
+    (Φ : C(Fin 4 → ℂ, HSpace n)) (hΦ_cd : ∀ r : ℕ, ContDiff ℝ r Φ)
+    (hΦ_X : Set.MapsTo Φ t4_T4 X)
+    {ω : AmbientForm (HSpace n) 2} (hω : ∀ r : ℕ, ContDiff ℝ r ω) (hωX : ClosedAlong X ω)
+    {c : Chain 2 (Fin 4 → ℂ)} (hcX : ChainIn t4_T4 c) (hcS : IsSmoothChain c)
+    (hcC : boundary 1 c = 0) :
+    ∃ (q : Fin 4 → Fin 4 → ℚ) (B : Chain 3 (HSpace n)),
+      ChainIn X B ∧ IsSmoothChain B ∧
+      boundary 2 B = pushChain Φ c -
+        (∑ a : Fin 4, ∑ b : Fin 4,
+          if a < b then q a b • pushChain Φ (t4_torusCycle a b) else 0) ∧
+      period ω (pushChain Φ c) =
+        period ω (∑ a : Fin 4, ∑ b : Fin 4,
+          if a < b then q a b • pushChain Φ (t4_torusCycle a b) else 0) := by
+  obtain ⟨q, B, hBX, hBS, hBbd⟩ := t4_torus_h2_pushforward Φ hΦ_cd hΦ_X hcX hcS hcC
+  exact ⟨q, B, hBX, hBS, hBbd, period_eq_of_homologous_of_closedAlong hω hωX hBX hBS hBbd⟩
+
+end T4TorusH2
+
 
 /-! ## High-degree forms are closed along smooth projective varieties; curves (Claude)
 
@@ -11073,5 +13221,233 @@ theorem conic_deg2_bounds_iff_form {c : Chain 2 (HSpace 2)} (hcX : ChainIn conic
       period (pullbackForm vrPsiC p1_omegaFS) c = 0) :=
   rational_deg2_bounds_iff_form vr_contDiff_phi vr_contDiff_psi (fun _ hQ => vr_phi_mem hQ)
     (fun _ hP => vr_psi_mem hP) (fun _ hP => vr_phi_psi hP) hcX hcS hcC
+
+
+/-! ## Transfer of `H_2(T^4)` to varieties smoothly isomorphic to the 4-torus (Claude)
+
+Builds on Agy's `t4_torus_h2_span`. If `X ⊆ HSpace n` is smoothly isomorphic to the real 4-torus
+`t4_T4` by smooth ambient maps `φ`, `ψ` (`φ` maps `T^4` into `X`, `ψ` maps `X` into `T^4`,
+`φ ∘ ψ = id` on `X`), then every smooth 2-cycle on `X` is smoothly homologous in `X` to a rational
+combination of the six images `φ_# T_ab` (`torus_deg2_homologous_of_iso`), so its period against any
+smooth form closed along `X` is determined by the six torus periods (`torus_period_eq_of_iso`); in
+particular for every `OffDiagonalTest` form on a smooth projective `X`
+(`torus_offDiagonal_period_eq_of_iso`). This is the arbitrary-cycle step for `E1 × E2`, conditional
+on such a smooth isomorphism (for an abelian surface: the real-analytic uniformisation). -/
+
+section TorusTransfer
+
+variable {n : ℕ} {X : Set (HSpace n)} {φ : C(Fin 4 → ℂ, HSpace n)} {ψ : C(HSpace n, Fin 4 → ℂ)}
+
+/-- The rational combination `∑_{a<b} q a b • φ_# T_ab`. -/
+noncomputable def torusComb (φ : C(Fin 4 → ℂ, HSpace n)) (q : Fin 4 → Fin 4 → ℚ) : Chain 2 (HSpace n) :=
+  ∑ a : Fin 4, ∑ b : Fin 4, if a < b then q a b • pushChain φ (t4_torusCycle a b) else 0
+
+/-- Every smooth 2-cycle on `X ≅ T^4` is homologous to a combination of the six torus images. -/
+theorem torus_deg2_homologous_of_iso (hφ : ∀ r : ℕ, ContDiff ℝ r φ) (hψ : ∀ r : ℕ, ContDiff ℝ r ψ)
+    (hφX : Set.MapsTo φ t4_T4 X) (hψX : ∀ P ∈ X, ψ P ∈ t4_T4) (hφψ : ∀ P ∈ X, φ (ψ P) = P)
+    {c : Chain 2 (HSpace n)} (hcX : ChainIn X c) (hcS : IsSmoothChain c) (hcC : boundary 1 c = 0) :
+    ∃ (q : Fin 4 → Fin 4 → ℚ) (B : Chain 3 (HSpace n)), ChainIn X B ∧ IsSmoothChain B ∧
+      boundary 2 B = c - torusComb φ q := by
+  have h1X : ChainIn t4_T4 (pushChain ψ c) := chainIn_pushChain ψ (fun P hP => hψX P hP) hcX
+  have h1S : IsSmoothChain (pushChain ψ c) := isSmoothChain_pushChain hψ hcS
+  have h1C : boundary 1 (pushChain ψ c) = 0 := by rw [boundary_pushChain, hcC, map_zero]
+  obtain ⟨q, B, hBX, hBS, hB⟩ := t4_torus_h2_pushforward φ hφ hφX h1X h1S h1C
+  have hback : pushChain φ (pushChain ψ c) = c := by
+    rw [← pushChain_comp, pn_pushChain_congr (g := ContinuousMap.id _) (fun P hP => hφψ P hP) hcX,
+      pushChain_id]
+  exact ⟨q, B, hBX, hBS, by rw [hB, hback]; rfl⟩
+
+/-- Periods of forms closed along `X ≅ T^4` are determined by the six torus periods. -/
+theorem torus_period_eq_of_iso (hφ : ∀ r : ℕ, ContDiff ℝ r φ) (hψ : ∀ r : ℕ, ContDiff ℝ r ψ)
+    (hφX : Set.MapsTo φ t4_T4 X) (hψX : ∀ P ∈ X, ψ P ∈ t4_T4) (hφψ : ∀ P ∈ X, φ (ψ P) = P)
+    {ω : AmbientForm (HSpace n) 2} (hω : ∀ r : ℕ, ContDiff ℝ r ω) (hωX : ClosedAlong X ω)
+    {c : Chain 2 (HSpace n)} (hcX : ChainIn X c) (hcS : IsSmoothChain c) (hcC : boundary 1 c = 0) :
+    ∃ q : Fin 4 → Fin 4 → ℚ, period ω c =
+      ∑ a : Fin 4, ∑ b : Fin 4, if a < b then (q a b : ℂ) * period ω (pushChain φ (t4_torusCycle a b))
+        else 0 := by
+  obtain ⟨q, B, hBX, hBS, hB⟩ := torus_deg2_homologous_of_iso hφ hψ hφX hψX hφψ hcX hcS hcC
+  refine ⟨q, ?_⟩
+  rw [period_eq_of_homologous_of_closedAlong hω hωX hBX hBS hB, torusComb, pn_period_sum]
+  refine Finset.sum_congr rfl fun a _ => ?_
+  rw [pn_period_sum]
+  refine Finset.sum_congr rfl fun b _ => ?_
+  split_ifs
+  · rw [period_smul]
+  · simp [period]
+
+/-- For `OffDiagonalTest` forms on a smooth projective `X ≅ T^4` (e.g. an abelian surface
+`E1 × E2`), the period of every smooth 2-cycle is a rational combination of the six torus periods,
+with coefficients independent of the form. -/
+theorem torus_offDiagonal_period_eq_of_iso {d : ℕ} (hX : SmoothProj n d X)
+    (hφ : ∀ r : ℕ, ContDiff ℝ r φ) (hψ : ∀ r : ℕ, ContDiff ℝ r ψ)
+    (hφX : Set.MapsTo φ t4_T4 X) (hψX : ∀ P ∈ X, ψ P ∈ t4_T4) (hφψ : ∀ P ∈ X, φ (ψ P) = P)
+    {c : Chain (2 * 1) (HSpace n)} (hcX : ChainIn X c) (hcS : IsSmoothChain c)
+    (hcC : boundary 1 c = 0) :
+    ∃ q : Fin 4 → Fin 4 → ℚ, ∀ ω : AmbientForm (HSpace n) (2 * 1), OffDiagonalTest X d 1 ω →
+      period ω c = ∑ a : Fin 4, ∑ b : Fin 4,
+        if a < b then (q a b : ℂ) * period ω (pushChain φ (t4_torusCycle a b)) else 0 := by
+  obtain ⟨q, B, hBX, hBS, hB⟩ := torus_deg2_homologous_of_iso hφ hψ hφX hψX hφψ hcX hcS hcC
+  refine ⟨q, fun ω hω => ?_⟩
+  rw [period_eq_of_homologous_of_closedAlong hω.1 (closedAlong_of_offDiagonalTest hX hω) hBX hBS hB,
+    torusComb, pn_period_sum]
+  refine Finset.sum_congr rfl fun a _ => ?_
+  rw [pn_period_sum]
+  refine Finset.sum_congr rfl fun b _ => ?_
+  split_ifs
+  · rw [period_smul]
+  · simp [period]
+
+end TorusTransfer
+
+
+/-! ## Smoothness of pulled-back forms in every degree (Claude)
+
+`pullbackFormN f ω x = ω (f x) ∘ (Df x, ..., Df x)` for `m`-forms. `contDiff_pullbackFormN`: smooth
+`f`, smooth `ω` give a smooth pulled-back `m`-form. Route: embed alternating maps into continuous
+multilinear maps (an isometry), compose there with Mathlib's continuous multilinear operator
+`compContinuousLinearMapContinuousMultilinear` (smooth by `ContinuousMultilinearMap.contDiff`), and come
+back with the normalised antisymmetrisation `altNormalize = (m!)⁻¹ • alternatization`, which is
+bounded linear and is the identity on alternating maps. Linear pieces are made smooth through
+`IsBoundedLinearMap.contDiff` (see the instance note in `PullbackForms`).
+`period_pullbackFormN`: change of variables in every degree. -/
+
+section PullbackFormsN
+
+variable {E F : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E] [NormedAddCommGroup F] [NormedSpace ℝ F]
+  {m : ℕ}
+
+/-- The pull-back of an `m`-form along a map. -/
+noncomputable def pullbackFormN (f : E → F) (ω : F → F [⋀^Fin m]→L[ℝ] ℂ) :
+    E → E [⋀^Fin m]→L[ℝ] ℂ :=
+  fun x => (ω (f x)).compContinuousLinearMap (fderiv ℝ f x)
+
+lemma pullbackFormN_apply (f : E → F) (ω : F → F [⋀^Fin m]→L[ℝ] ℂ) (x : E) (v : Fin m → E) :
+    pullbackFormN f ω x v = ω (f x) (fun i => fderiv ℝ f x (v i)) := rfl
+
+lemma pullbackForm_eq_pullbackFormN (f : E → F) (ω : F → F [⋀^Fin 2]→L[ℝ] ℂ) :
+    pullbackForm f ω = pullbackFormN f ω := rfl
+
+/-- `(m!)⁻¹ • alternatization`: the identity on alternating maps. -/
+noncomputable def altNormalize (g : ContinuousMultilinearMap ℝ (fun _ : Fin m => E) ℂ) :
+    E [⋀^Fin m]→L[ℝ] ℂ :=
+  ((Nat.factorial m : ℝ)⁻¹) • ContinuousMultilinearMap.alternatization g
+
+lemma altNormalize_toMult (A : E [⋀^Fin m]→L[ℝ] ℂ) : altNormalize A.toContinuousMultilinearMap = A := by
+  ext v
+  have h := congrArg (fun a : E [⋀^Fin m]→ₗ[ℝ] ℂ => a v)
+    (AlternatingMap.coe_alternatization A.toAlternatingMap)
+  simp only [altNormalize, ContinuousAlternatingMap.smul_apply]
+  have h2 : ContinuousMultilinearMap.alternatization A.toContinuousMultilinearMap v =
+      (MultilinearMap.alternatization (A.toAlternatingMap : MultilinearMap ℝ (fun _ : Fin m => E) ℂ)) v := by
+    rw [← ContinuousAlternatingMap.coe_toAlternatingMap,
+      ContinuousMultilinearMap.alternatization_apply_toAlternatingMap]
+  rw [h2, h]
+  simp only [AlternatingMap.smul_apply, Fintype.card_fin, ContinuousAlternatingMap.coe_toAlternatingMap]
+  rw [Complex.real_smul]
+  have hf : (Nat.factorial m : ℂ) ≠ 0 := by exact_mod_cast (Nat.factorial_pos m).ne'
+  push_cast
+  field_simp
+  rw [nsmul_eq_mul]
+
+lemma alternatization_norm_le (g : ContinuousMultilinearMap ℝ (fun _ : Fin m => E) ℂ) :
+    ‖ContinuousMultilinearMap.alternatization g‖ ≤ (Nat.factorial m : ℝ) * ‖g‖ := by
+  show ‖(ContinuousMultilinearMap.alternatization g).toContinuousMultilinearMap‖ ≤ _
+  refine ContinuousMultilinearMap.opNorm_le_bound (by positivity) fun v => ?_
+  change ‖ContinuousMultilinearMap.alternatization g v‖ ≤ _
+  rw [ContinuousMultilinearMap.alternatization_apply_apply]
+  calc ‖∑ σ : Equiv.Perm (Fin m), Equiv.Perm.sign σ • g (v ∘ σ)‖
+      ≤ ∑ σ : Equiv.Perm (Fin m), ‖Equiv.Perm.sign σ • g (v ∘ σ)‖ := norm_sum_le _ _
+    _ ≤ ∑ _σ : Equiv.Perm (Fin m), ‖g‖ * ∏ i, ‖v i‖ := by
+        refine Finset.sum_le_sum fun σ _ => ?_
+        have hs : ‖Equiv.Perm.sign σ • g (v ∘ σ)‖ = ‖g (v ∘ σ)‖ := by
+          rcases Int.units_eq_one_or (Equiv.Perm.sign σ) with h | h <;> simp [h]
+        rw [hs]
+        calc ‖g (v ∘ σ)‖ ≤ ‖g‖ * ∏ i, ‖(v ∘ σ) i‖ := g.le_opNorm _
+          _ = ‖g‖ * ∏ i, ‖v i‖ := by
+            congr 1
+            exact Equiv.prod_comp σ (fun i => ‖v i‖)
+    _ = (Nat.factorial m : ℝ) * ‖g‖ * ∏ i, ‖v i‖ := by
+        rw [Finset.sum_const, Finset.card_univ, Fintype.card_perm, Fintype.card_fin, nsmul_eq_mul]
+        ring
+
+lemma altNormalize_isBounded :
+    IsBoundedLinearMap ℝ (fun g : ContinuousMultilinearMap ℝ (fun _ : Fin m => E) ℂ => altNormalize g) := by
+  refine ⟨⟨fun g h => ?_, fun c g => ?_⟩, ⟨1, one_pos, fun g => ?_⟩⟩
+  · simp only [altNormalize, map_add, smul_add]
+  · ext v
+    simp only [altNormalize, ContinuousAlternatingMap.smul_apply,
+      ContinuousMultilinearMap.alternatization_apply_apply, smul_apply,
+      Finset.smul_sum]
+    refine Finset.sum_congr rfl fun σ _ => ?_
+    rw [smul_comm (Equiv.Perm.sign σ) c, smul_comm (Nat.factorial m : ℝ)⁻¹ c]
+  · rw [one_mul, altNormalize, norm_smul, Real.norm_of_nonneg (by positivity)]
+    calc (Nat.factorial m : ℝ)⁻¹ * ‖ContinuousMultilinearMap.alternatization g‖
+        ≤ (Nat.factorial m : ℝ)⁻¹ * ((Nat.factorial m : ℝ) * ‖g‖) :=
+          mul_le_mul_of_nonneg_left (alternatization_norm_le g) (by positivity)
+      _ = ‖g‖ := by
+          have : (Nat.factorial m : ℝ) ≠ 0 := by exact_mod_cast (Nat.factorial_pos m).ne'
+          field_simp
+
+lemma toMult_isBounded :
+    IsBoundedLinearMap ℝ (fun A : F [⋀^Fin m]→L[ℝ] ℂ => A.toContinuousMultilinearMap) :=
+  ⟨⟨fun _ _ => rfl, fun _ _ => rfl⟩, ⟨1, one_pos, fun A => by rw [one_mul]; rfl⟩⟩
+
+/-- Smooth maps pull smooth `m`-forms back to smooth `m`-forms. -/
+theorem contDiff_pullbackFormN {f : E → F} {ω : F → F [⋀^Fin m]→L[ℝ] ℂ}
+    (hf : ∀ r : ℕ, ContDiff ℝ r f) (hω : ∀ r : ℕ, ContDiff ℝ r ω) (r : ℕ) :
+    ContDiff ℝ r (pullbackFormN f ω) := by
+  have hL : ContDiff ℝ r (fderiv ℝ f) := (hf (r + 1)).fderiv_right (by push_cast; exact le_rfl)
+  let CM := ContinuousMultilinearMap.compContinuousLinearMapContinuousMultilinear ℝ
+    (fun _ : Fin m => E) (fun _ : Fin m => F) ℂ
+  have hCM : ContDiff ℝ r (ContinuousMultilinearMap.compContinuousLinearMapContinuousMultilinear ℝ
+      (fun _ : Fin m => E) (fun _ : Fin m => F) ℂ) := ContinuousMultilinearMap.contDiff _
+  have hC : ContDiff ℝ r (fun x => CM (fun _ => fderiv ℝ f x)) :=
+    hCM.comp (contDiff_pi.2 fun _ => hL)
+  have hW : ContDiff ℝ r (fun x => (ω (f x)).toContinuousMultilinearMap) :=
+    (toMult_isBounded (F := F)).contDiff.comp ((hω r).comp (hf r))
+  have h := (altNormalize_isBounded (E := E)).contDiff.comp (hC.clm_apply hW)
+  convert h using 1
+  funext x
+  show (ω (f x)).compContinuousLinearMap (fderiv ℝ f x) = _
+  conv_lhs => rw [← altNormalize_toMult ((ω (f x)).compContinuousLinearMap (fderiv ℝ f x))]
+  rfl
+
+end PullbackFormsN
+
+/-! ### Change of variables for periods, every degree -/
+
+lemma simplexPeriod_pullbackFormN {n k m : ℕ} {ω : AmbientForm (HSpace n) m}
+    {f : C(HSpace k, HSpace n)} (hf : ∀ r : ℕ, ContDiff ℝ r f) {s : Simplex m (HSpace k)}
+    (hs : IsSmoothSimplex s) :
+    simplexPeriod (pullbackFormN f ω) s = simplexPeriod ω (pushSimplex f s) := by
+  let g := simplexExtension s
+  have hg_eq : g = Classical.choose hs := by simp [g, simplexExtension, hs]
+  have hspec := Classical.choose_spec hs
+  have hg_cd : ∀ r : ℕ, ContDiff ℝ r g := by rw [hg_eq]; exact hspec.1
+  have hgs : ∀ t : BarySimplex m, g (fun i => t.val i.succ) = s t := by rw [hg_eq]; exact hspec.2
+  rw [simplexPeriod_eq_of_extension ω (g := fun u => f (g u))
+    (fun r => (hf r).comp (hg_cd r))
+    (fun t => by simp only [pushSimplex, ContinuousMap.comp_apply]; rw [hgs])]
+  show ∫ t in S_wp_hodge_conjecture.stdSimplex m,
+    pullbackFormN f ω (g t) (fun i => fderiv ℝ g t (Pi.single i (1 : ℝ))) = _
+  refine setIntegral_congr_fun (measurableSet_stdSimplex m) fun t _ => ?_
+  have hfd : fderiv ℝ (fun u => f (g u)) t = (fderiv ℝ f (g t)).comp (fderiv ℝ g t) :=
+    fderiv_comp t (((hf 1).differentiable one_ne_zero) (g t))
+      (((hg_cd 1).differentiable one_ne_zero) t)
+  simp only [hfd, ContinuousLinearMap.comp_apply, pullbackFormN_apply]
+
+/-- Change of variables in every degree: `period (f^* ω) c = period ω (f_# c)` for smooth `c`. -/
+theorem period_pullbackFormN {n k m : ℕ} {ω : AmbientForm (HSpace n) m}
+    {f : C(HSpace k, HSpace n)} (hf : ∀ r : ℕ, ContDiff ℝ r f) {c : Chain m (HSpace k)}
+    (hc : IsSmoothChain c) : period (pullbackFormN f ω) c = period ω (pushChain f c) := by
+  have hsum : c = ∑ s ∈ c.support, (c s) • Finsupp.single s (1 : ℚ) := by
+    conv_lhs => rw [← Finsupp.sum_single c]
+    rw [Finsupp.sum]
+    refine Finset.sum_congr rfl fun s _ => ?_
+    simp [Finsupp.smul_single]
+  rw [hsum, map_sum, pn_period_sum, pn_period_sum]
+  refine Finset.sum_congr rfl fun s hs => ?_
+  rw [map_smul, period_smul, period_smul, pushChain_single, pn_period_single, pn_period_single,
+    simplexPeriod_pullbackFormN hf (hc s (Finsupp.mem_support_iff.1 hs))]
 
 end OMA.HodgeStokesBridge
