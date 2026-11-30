@@ -13450,4 +13450,1607 @@ theorem period_pullbackFormN {n k m : ℕ} {ω : AmbientForm (HSpace n) m}
   rw [map_smul, period_smul, period_smul, pushChain_single, pn_period_single, pn_period_single,
     simplexPeriod_pullbackFormN hf (hc s (Finsupp.mem_support_iff.1 hs))]
 
+
+/-! ## Segre products (Claude)
+
+`segre P Q` is the Segre embedding written on projectors: for `P = projPt z`, `Q = projPt w`,
+`segre P Q = projPt (z ⊗ w)` (`segre_projPt`). It is polynomial in `(P, Q)`, and the partial traces
+`segrePr1`, `segrePr2` (linear) recover the factors whenever the other factor has trace one
+(`segrePr1_segre`, `segrePr2_segre`), in particular on projective points. -/
+
+section Segre
+
+variable {a b : ℕ}
+
+/-- Index equivalence `Fin (a+1) × Fin (b+1) ≃ Fin (a*b+a+b+1)`. -/
+def segreIdx (a b : ℕ) : Fin (a + 1) × Fin (b + 1) ≃ Fin (a * b + a + b + 1) :=
+  finProdFinEquiv.trans (finCongr (by ring))
+
+/-- The Segre product of two points of `HSpace a`, `HSpace b`. -/
+noncomputable def segre (P : HSpace a) (Q : HSpace b) : HSpace (a * b + a + b) :=
+  fun ij => P (((segreIdx a b).symm ij.1).1, ((segreIdx a b).symm ij.2).1) *
+    Q (((segreIdx a b).symm ij.1).2, ((segreIdx a b).symm ij.2).2)
+
+/-- The trace of a point of `HSpace a`. -/
+def hTr (P : HSpace a) : ℂ := ∑ j, P (j, j)
+
+/-- First partial trace. -/
+def segrePr1 (S : HSpace (a * b + a + b)) : HSpace a :=
+  fun ik => ∑ j : Fin (b + 1), S (segreIdx a b (ik.1, j), segreIdx a b (ik.2, j))
+
+/-- Second partial trace. -/
+def segrePr2 (S : HSpace (a * b + a + b)) : HSpace b :=
+  fun jl => ∑ i : Fin (a + 1), S (segreIdx a b (i, jl.1), segreIdx a b (i, jl.2))
+
+lemma segre_apply_idx (P : HSpace a) (Q : HSpace b) (x y : Fin (a + 1) × Fin (b + 1)) :
+    segre P Q (segreIdx a b x, segreIdx a b y) = P (x.1, y.1) * Q (x.2, y.2) := by
+  simp [segre]
+
+lemma segrePr1_segre (P : HSpace a) (Q : HSpace b) : segrePr1 (segre P Q) = hTr Q • P := by
+  funext ik
+  simp only [segrePr1, segre_apply_idx, hTr, Pi.smul_apply, smul_eq_mul, ← Finset.mul_sum]
+  ring
+
+lemma segrePr2_segre (P : HSpace a) (Q : HSpace b) : segrePr2 (segre P Q) = hTr P • Q := by
+  funext jl
+  simp only [segrePr2, segre_apply_idx, hTr, Pi.smul_apply, smul_eq_mul, ← Finset.sum_mul]
+
+lemma hTr_projPt {n : ℕ} {z : Fin (n + 1) → ℂ} (hz : z ≠ 0) : hTr (projPt z) = 1 := by
+  have hN : (∑ j, z j * star (z j)) ≠ 0 := by
+    intro h0
+    apply hz
+    funext j
+    have hc : ∀ k, z k * star (z k) = ((Complex.normSq (z k) : ℝ) : ℂ) := fun k => by
+      rw [Complex.star_def, Complex.mul_conj]
+    simp only [hc] at h0
+    rw [← Complex.ofReal_sum, Complex.ofReal_eq_zero] at h0
+    have := (Finset.sum_eq_zero_iff_of_nonneg (fun k _ => Complex.normSq_nonneg (z k))).1 h0 j
+      (Finset.mem_univ _)
+    simpa using this
+  simp only [hTr, projPt, ← Finset.sum_div]
+  exact div_self hN
+
+/-- The tensor product of two coordinate vectors. -/
+def segreVec (z : Fin (a + 1) → ℂ) (w : Fin (b + 1) → ℂ) : Fin (a * b + a + b + 1) → ℂ :=
+  fun k => z ((segreIdx a b).symm k).1 * w ((segreIdx a b).symm k).2
+
+lemma segre_projPt (z : Fin (a + 1) → ℂ) (w : Fin (b + 1) → ℂ) :
+    segre (projPt z) (projPt w) = projPt (segreVec z w) := by
+  have hden : (∑ k, segreVec z w k * star (segreVec z w k)) =
+      (∑ i, z i * star (z i)) * ∑ j, w j * star (w j) := by
+    rw [← (segreIdx a b).sum_comp, Fintype.sum_prod_type, Finset.sum_mul_sum]
+    refine Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun j _ => ?_
+    simp only [segreVec, Equiv.symm_apply_apply, star_mul']
+    ring
+  funext ij
+  rw [show projPt (segreVec z w) ij = segreVec z w ij.1 * star (segreVec z w ij.2) /
+    (∑ k, segreVec z w k * star (segreVec z w k)) from rfl, hden]
+  simp only [segre, projPt, segreVec, star_mul']
+  rw [div_mul_div_comm]
+  ring
+
+lemma contDiff_segre (r : ℕ) :
+    ContDiff ℝ r (fun p : HSpace a × HSpace b => segre p.1 p.2) := by
+  refine contDiff_pi.2 fun ij => ?_
+  simp only [segre]
+  exact ((contDiff_apply ℝ ℂ _).comp contDiff_fst).mul ((contDiff_apply ℝ ℂ _).comp contDiff_snd)
+
+lemma contDiff_segrePr1 (r : ℕ) : ContDiff ℝ r (segrePr1 (a := a) (b := b)) :=
+  contDiff_pi.2 fun _ => ContDiff.sum fun _ _ => contDiff_apply ℝ ℂ _
+
+lemma contDiff_segrePr2 (r : ℕ) : ContDiff ℝ r (segrePr2 (a := a) (b := b)) :=
+  contDiff_pi.2 fun _ => ContDiff.sum fun _ _ => contDiff_apply ℝ ℂ _
+
+end Segre
+
+/-! ### Products of torus parametrisations through the Segre embedding
+
+If `φ₁ : T² → C₁ ⊆ HSpace a` and `φ₂ : T² → C₂ ⊆ HSpace b` have left inverses `ψ₁`, `ψ₂` on `C₁`, `C₂`
+(points of trace one, e.g. projective points), then `Φ u = segre (φ₁ (u₀,u₁)) (φ₂ (u₂,u₃))` and
+`Ψ S = (ψ₁ (segrePr1 S), ψ₂ (segrePr2 S))` give the same data for `T⁴` and the Segre product
+`segreProd C₁ C₂ ⊆ HSpace (a*b+a+b)`. Smoothness and continuity are inherited
+(`segreProd_torus_data`, `segreProd_torus_data_continuous`), so `E₁ × E₂` reduces to the single
+factors `T² ≅ Eᵢ` (`segreProd_offDiagonal_period_eq`). -/
+
+section SegreProd
+
+variable {a b : ℕ}
+
+/-- The real 2-torus in `Fin 2 → ℂ`. -/
+def segreT2 : Set (Fin 2 → ℂ) := {v | ∀ i : Fin 2, ‖v i‖ = 1}
+
+/-- First and last two coordinates of a point of `Fin 4 → ℂ`, and their concatenation. -/
+def t4L (u : Fin 4 → ℂ) : Fin 2 → ℂ := ![u 0, u 1]
+def t4R (u : Fin 4 → ℂ) : Fin 2 → ℂ := ![u 2, u 3]
+def t4Join (v w : Fin 2 → ℂ) : Fin 4 → ℂ := ![v 0, v 1, w 0, w 1]
+
+lemma t4L_mem {u : Fin 4 → ℂ} (hu : u ∈ t4_T4) : t4L u ∈ segreT2 := by
+  intro i; fin_cases i <;> simp [t4L, hu 0, hu 1]
+
+lemma t4R_mem {u : Fin 4 → ℂ} (hu : u ∈ t4_T4) : t4R u ∈ segreT2 := by
+  intro i; fin_cases i <;> simp [t4R, hu 2, hu 3]
+
+lemma t4Join_mem {v w : Fin 2 → ℂ} (hv : v ∈ segreT2) (hw : w ∈ segreT2) :
+    t4Join v w ∈ t4_T4 := by
+  intro i; fin_cases i <;> simp [t4Join, hv 0, hv 1, hw 0, hw 1]
+
+lemma contDiff_t4L (r : ℕ) : ContDiff ℝ r t4L :=
+  contDiff_pi.2 fun i => by fin_cases i <;> exact contDiff_apply ℝ ℂ _
+
+lemma contDiff_t4R (r : ℕ) : ContDiff ℝ r t4R :=
+  contDiff_pi.2 fun i => by fin_cases i <;> exact contDiff_apply ℝ ℂ _
+
+lemma contDiff_t4Join (r : ℕ) : ContDiff ℝ r (fun p : (Fin 2 → ℂ) × (Fin 2 → ℂ) => t4Join p.1 p.2) :=
+  contDiff_pi.2 fun i => by
+    fin_cases i
+    · exact (show ContDiff ℝ r fun p : (Fin 2 → ℂ) × (Fin 2 → ℂ) => p.1 0 from
+        (contDiff_apply ℝ ℂ (0 : Fin 2)).comp contDiff_fst)
+    · exact (show ContDiff ℝ r fun p : (Fin 2 → ℂ) × (Fin 2 → ℂ) => p.1 1 from
+        (contDiff_apply ℝ ℂ (1 : Fin 2)).comp contDiff_fst)
+    · exact (show ContDiff ℝ r fun p : (Fin 2 → ℂ) × (Fin 2 → ℂ) => p.2 0 from
+        (contDiff_apply ℝ ℂ (0 : Fin 2)).comp contDiff_snd)
+    · exact (show ContDiff ℝ r fun p : (Fin 2 → ℂ) × (Fin 2 → ℂ) => p.2 1 from
+        (contDiff_apply ℝ ℂ (1 : Fin 2)).comp contDiff_snd)
+
+/-- The Segre product of two subsets. -/
+def segreProd (C₁ : Set (HSpace a)) (C₂ : Set (HSpace b)) : Set (HSpace (a * b + a + b)) :=
+  Set.image2 segre C₁ C₂
+
+/-- The product parametrisation. -/
+noncomputable def segreProdPhi (φ₁ : (Fin 2 → ℂ) → HSpace a) (φ₂ : (Fin 2 → ℂ) → HSpace b) :
+    (Fin 4 → ℂ) → HSpace (a * b + a + b) :=
+  fun u => segre (φ₁ (t4L u)) (φ₂ (t4R u))
+
+/-- The product inverse. -/
+noncomputable def segreProdPsi (ψ₁ : HSpace a → (Fin 2 → ℂ)) (ψ₂ : HSpace b → (Fin 2 → ℂ)) :
+    HSpace (a * b + a + b) → (Fin 4 → ℂ) :=
+  fun S => t4Join (ψ₁ (segrePr1 S)) (ψ₂ (segrePr2 S))
+
+variable {C₁ : Set (HSpace a)} {C₂ : Set (HSpace b)}
+  {φ₁ : (Fin 2 → ℂ) → HSpace a} {φ₂ : (Fin 2 → ℂ) → HSpace b}
+  {ψ₁ : HSpace a → (Fin 2 → ℂ)} {ψ₂ : HSpace b → (Fin 2 → ℂ)}
+
+/-- The set-theoretic part: `Φ` maps `T⁴` into the product, `Ψ` maps the product into `T⁴`,
+and `Φ ∘ Ψ = id` on the product. -/
+theorem segreProd_maps (hφ₁ : Set.MapsTo φ₁ segreT2 C₁) (hφ₂ : Set.MapsTo φ₂ segreT2 C₂)
+    (hψ₁ : Set.MapsTo ψ₁ C₁ segreT2) (hψ₂ : Set.MapsTo ψ₂ C₂ segreT2)
+    (hφψ₁ : ∀ P ∈ C₁, φ₁ (ψ₁ P) = P) (hφψ₂ : ∀ Q ∈ C₂, φ₂ (ψ₂ Q) = Q)
+    (htr₁ : ∀ P ∈ C₁, hTr P = 1) (htr₂ : ∀ Q ∈ C₂, hTr Q = 1) :
+    Set.MapsTo (segreProdPhi φ₁ φ₂) t4_T4 (segreProd C₁ C₂) ∧
+      (∀ S ∈ segreProd C₁ C₂, segreProdPsi ψ₁ ψ₂ S ∈ t4_T4) ∧
+      ∀ S ∈ segreProd C₁ C₂, segreProdPhi φ₁ φ₂ (segreProdPsi ψ₁ ψ₂ S) = S := by
+  refine ⟨fun u hu => ⟨_, hφ₁ (t4L_mem hu), _, hφ₂ (t4R_mem hu), rfl⟩, ?_, ?_⟩
+  · rintro _ ⟨P, hP, Q, hQ, rfl⟩
+    simp only [segreProdPsi, segrePr1_segre, segrePr2_segre, htr₁ P hP, htr₂ Q hQ, one_smul]
+    exact t4Join_mem (hψ₁ hP) (hψ₂ hQ)
+  · rintro _ ⟨P, hP, Q, hQ, rfl⟩
+    have hL : ∀ v w : Fin 2 → ℂ, t4L (t4Join v w) = v := fun v w => by
+      funext i; fin_cases i <;> rfl
+    have hR : ∀ v w : Fin 2 → ℂ, t4R (t4Join v w) = w := fun v w => by
+      funext i; fin_cases i <;> rfl
+    simp only [segreProdPhi, segreProdPsi, segrePr1_segre, segrePr2_segre, htr₁ P hP,
+      htr₂ Q hQ, one_smul, hL, hR, hφψ₁ P hP, hφψ₂ Q hQ]
+
+lemma segreProdPhi_contDiff (hφ₁ : ∀ r : ℕ, ContDiff ℝ r φ₁) (hφ₂ : ∀ r : ℕ, ContDiff ℝ r φ₂)
+    (r : ℕ) : ContDiff ℝ r (segreProdPhi φ₁ φ₂) :=
+  (contDiff_segre r).comp (((hφ₁ r).comp (contDiff_t4L r)).prodMk ((hφ₂ r).comp (contDiff_t4R r)))
+
+lemma segreProdPsi_contDiff (hψ₁ : ∀ r : ℕ, ContDiff ℝ r ψ₁) (hψ₂ : ∀ r : ℕ, ContDiff ℝ r ψ₂)
+    (r : ℕ) : ContDiff ℝ r (segreProdPsi ψ₁ ψ₂) :=
+  (contDiff_t4Join r).comp (((hψ₁ r).comp (contDiff_segrePr1 r)).prodMk
+    ((hψ₂ r).comp (contDiff_segrePr2 r)))
+
+lemma segreProdPhi_continuous (hφ₁ : Continuous φ₁) (hφ₂ : Continuous φ₂) :
+    Continuous (segreProdPhi φ₁ φ₂) :=
+  (contDiff_segre 0).continuous.comp ((hφ₁.comp (contDiff_t4L 0).continuous).prodMk
+    (hφ₂.comp (contDiff_t4R 0).continuous))
+
+lemma segreProdPsi_continuous (hψ₁ : Continuous ψ₁) (hψ₂ : Continuous ψ₂) :
+    Continuous (segreProdPsi ψ₁ ψ₂) :=
+  (contDiff_t4Join 0).continuous.comp ((hψ₁.comp (contDiff_segrePr1 0).continuous).prodMk
+    (hψ₂.comp (contDiff_segrePr2 0).continuous))
+
+end SegreProd
+
+section SegreProdPeriods
+
+variable {a b : ℕ} {C₁ : Set (HSpace a)} {C₂ : Set (HSpace b)}
+  {φ₁ : (Fin 2 → ℂ) → HSpace a} {φ₂ : (Fin 2 → ℂ) → HSpace b}
+  {ψ₁ : HSpace a → (Fin 2 → ℂ)} {ψ₂ : HSpace b → (Fin 2 → ℂ)}
+
+/-- The product parametrisation as a bundled continuous map. -/
+noncomputable def segreProdPhiC (hφ₁ : Continuous φ₁) (hφ₂ : Continuous φ₂) :
+    C(Fin 4 → ℂ, HSpace (a * b + a + b)) :=
+  ⟨segreProdPhi φ₁ φ₂, segreProdPhi_continuous hφ₁ hφ₂⟩
+
+/-- `E₁ × E₂` from its factors: if each `Cᵢ` is smoothly parametrised by `T²` with a smooth left
+inverse, then on a smooth projective Segre product every smooth 2-cycle has, against every
+`OffDiagonalTest` form, the period of a rational combination of the six product torus cycles. -/
+theorem segreProd_offDiagonal_period_eq {d : ℕ}
+    (hX : SmoothProj (a * b + a + b) d (segreProd C₁ C₂))
+    (hφ₁ : ∀ r : ℕ, ContDiff ℝ r φ₁) (hφ₂ : ∀ r : ℕ, ContDiff ℝ r φ₂)
+    (hψ₁ : ∀ r : ℕ, ContDiff ℝ r ψ₁) (hψ₂ : ∀ r : ℕ, ContDiff ℝ r ψ₂)
+    (hm₁ : Set.MapsTo φ₁ segreT2 C₁) (hm₂ : Set.MapsTo φ₂ segreT2 C₂)
+    (hn₁ : Set.MapsTo ψ₁ C₁ segreT2) (hn₂ : Set.MapsTo ψ₂ C₂ segreT2)
+    (hφψ₁ : ∀ P ∈ C₁, φ₁ (ψ₁ P) = P) (hφψ₂ : ∀ Q ∈ C₂, φ₂ (ψ₂ Q) = Q)
+    (htr₁ : ∀ P ∈ C₁, hTr P = 1) (htr₂ : ∀ Q ∈ C₂, hTr Q = 1)
+    {c : Chain (2 * 1) (HSpace (a * b + a + b))} (hcX : ChainIn (segreProd C₁ C₂) c)
+    (hcS : IsSmoothChain c) (hcC : boundary 1 c = 0) :
+    ∃ q : Fin 4 → Fin 4 → ℚ, ∀ ω : AmbientForm (HSpace (a * b + a + b)) (2 * 1),
+      OffDiagonalTest (segreProd C₁ C₂) d 1 ω →
+        period ω c = ∑ i : Fin 4, ∑ j : Fin 4, if i < j then (q i j : ℂ) *
+          period ω (pushChain (segreProdPhiC ((hφ₁ 0).continuous) ((hφ₂ 0).continuous))
+            (t4_torusCycle i j)) else 0 := by
+  obtain ⟨h1, h2, h3⟩ := segreProd_maps hm₁ hm₂ hn₁ hn₂ hφψ₁ hφψ₂ htr₁ htr₂
+  let Ψ : C(HSpace (a * b + a + b), Fin 4 → ℂ) :=
+    ⟨segreProdPsi ψ₁ ψ₂, (segreProdPsi_contDiff hψ₁ hψ₂ 0).continuous⟩
+  exact torus_offDiagonal_period_eq_of_iso (ψ := Ψ) hX (segreProdPhi_contDiff hφ₁ hφ₂)
+    (segreProdPsi_contDiff hψ₁ hψ₂) h1 h2 h3 hcX hcS hcC
+
+end SegreProdPeriods
+
+
+/-! ## Topological T^4 Homology Transfer & Smooth Cycle Replacement
+
+Extends `t4_torus_h2_span` and `TorusTransfer` to purely topological (`ContinuousOn`)
+homeomorphisms `φ : t4_T4 ↔ X : ψ` without requiring smooth ambient extensions of `φ` or `ψ`. -/
+
+section T4HomeoTransfer
+
+private lemma th_chainIn_add {k : ℕ} {E : Type*} [TopologicalSpace E] {X : Set E}
+    {a b : Chain k E} (ha : ChainIn X a) (hb : ChainIn X b) : ChainIn X (a + b) :=
+  (chain_mem_supported_iff {s : Simplex k E | ∀ t, s t ∈ X} (a + b)).1
+    (Submodule.add_mem _
+      ((chain_mem_supported_iff {s : Simplex k E | ∀ t, s t ∈ X} a).2 ha)
+      ((chain_mem_supported_iff {s : Simplex k E | ∀ t, s t ∈ X} b).2 hb))
+
+private lemma th_chainIn_neg {k : ℕ} {E : Type*} [TopologicalSpace E] {X : Set E}
+    {a : Chain k E} (ha : ChainIn X a) : ChainIn X (-a) :=
+  (chain_mem_supported_iff {s : Simplex k E | ∀ t, s t ∈ X} (-a)).1
+    (Submodule.neg_mem _
+      ((chain_mem_supported_iff {s : Simplex k E | ∀ t, s t ∈ X} a).2 ha))
+
+private lemma th_sdChain_iterate_zero {k : ℕ} {E : Type*} [TopologicalSpace E] (N : ℕ) :
+    (sdChain k E)^[N] (0 : Chain k E) = 0 := by
+  induction N with
+  | zero => rfl
+  | succ n ih => rw [Function.iterate_succ_apply', ih, map_zero]
+
+private lemma th_smooth_homologous_cycle_of_retract {m : ℕ} {E : Type*}
+    [NormedAddCommGroup E] [NormedSpace ℝ E] {X : Set E}
+    (r : C(E, E)) {ε : ℝ} (hε : 0 < ε) (hr_cd : ∀ k : ℕ, ContDiff ℝ k r)
+    (hr_id : ∀ x ∈ X, r x = x) (hr_mem : ∀ x ∈ X, ∀ y : E, ‖y - x‖ < ε → r y ∈ X)
+    {c : Chain (m + 1) E} (hcX : ChainIn X c) (hcC : boundary m c = 0) :
+    ∃ (c' : Chain (m + 1) E) (B : Chain (m + 2) E),
+      ChainIn X c' ∧ IsSmoothChain c' ∧ boundary m c' = 0 ∧
+      ChainIn X B ∧ boundary (m + 1) B = c - c' := by
+  obtain ⟨N, hN⟩ := exists_sdChain_iterate_small c hε
+  let cN : Chain (m + 1) E := (sdChain (m + 1) E)^[N] c
+  let c' : Chain (m + 1) E := smoothSnapChain r cN
+  let B : Chain (m + 2) E := -(sdHomIter (m + 1) E N c + snapHomotopy r cN)
+  have hcN_small : SmallChain ε cN := fun s' hs' t t' => hN s' hs' t t'
+  have hcN_X : ChainIn X cN := chainIn_sdChain_iterate hcX
+  have hcN_bd : boundary m cN = 0 := by
+    dsimp only [cN]
+    rw [boundary_sdChain_iterate, hcC, th_sdChain_iterate_zero]
+  have hc'X : ChainIn X c' := chainIn_smoothSnapChain hcN_X hcN_small hr_mem
+  have hc'S : IsSmoothChain c' := isSmoothChain_smoothSnapChain hr_cd cN
+  have hc'C : boundary m c' = 0 := by
+    dsimp only [c']
+    rw [boundary_smoothSnapChain, hcN_bd, map_zero]
+  have hBX : ChainIn X B :=
+    th_chainIn_neg (th_chainIn_add (chainIn_sdHomIter hcX)
+      (chainIn_snapHomotopy hcN_X hcN_small hr_mem))
+  have hT : boundary (m + 1) (sdHomIter (m + 1) E N c) = cN - c := by
+    have h := boundary_sdHomIter N c
+    rwa [hcC, map_zero, add_zero] at h
+  have hK : boundary (m + 1) (snapHomotopy r cN) = c' - cN := by
+    have h := boundary_snapHomotopy r cN
+    rwa [hcN_bd, map_zero, add_zero, pushChain_eq_self_of_chainIn hcN_X hr_id] at h
+  have hBbd : boundary (m + 1) B = c - c' := by
+    dsimp only [B]
+    rw [map_neg, map_add, hT, hK]
+    abel
+  exact ⟨c', B, hc'X, hc'S, hc'C, hBX, hBbd⟩
+
+/-- Every continuous cycle in a smooth projective variety `X` is continuously homologous in `X`
+to a smooth cycle in `X`. -/
+theorem exists_smooth_homologous_cycle {n d m : ℕ} {X : Set (HSpace n)}
+    (hX : SmoothProj n d X) {c : Chain (m + 1) (HSpace n)}
+    (hcX : ChainIn X c) (hcC : boundary m c = 0) :
+    ∃ (c' : Chain (m + 1) (HSpace n)) (B : Chain (m + 2) (HSpace n)),
+      ChainIn X c' ∧ IsSmoothChain c' ∧ boundary m c' = 0 ∧
+      ChainIn X B ∧ boundary (m + 1) B = c - c' := by
+  obtain ⟨r, ε, hε, hr_cd, hr_id, hr_mem⟩ := exists_smooth_retraction hX
+  let rC : C(HSpace n, HSpace n) := ⟨r, (hr_cd 0).continuous⟩
+  exact th_smooth_homologous_cycle_of_retract rC hε hr_cd hr_id hr_mem hcX hcC
+
+/-! ### Smooth neighborhood retraction onto `t4_T4` and continuous `H_2(t4_T4)` -/
+
+noncomputable def t4h_denom (z : ℂ) : ℝ :=
+  Complex.normSq z + Real.smoothTransition (2 - 8 * Complex.normSq z)
+
+lemma t4h_denom_pos (z : ℂ) : 0 < t4h_denom z := by
+  unfold t4h_denom
+  rcases le_or_gt (Complex.normSq z) (1 / 8) with h | h
+  · have h1 : (1 : ℝ) ≤ 2 - 8 * Complex.normSq z := by linarith
+    rw [Real.smoothTransition.one_of_one_le h1]
+    linarith [Complex.normSq_nonneg z]
+  · linarith [Real.smoothTransition.nonneg (2 - 8 * Complex.normSq z)]
+
+lemma t4h_denom_eq_normSq {z : ℂ} (hz : 1 / 2 ≤ ‖z‖) : t4h_denom z = ‖z‖ ^ 2 := by
+  have hns : Complex.normSq z = ‖z‖ ^ 2 := Complex.normSq_eq_norm_sq z
+  have hsq : (1 / 4 : ℝ) ≤ ‖z‖ ^ 2 := by nlinarith
+  have hle : 2 - 8 * Complex.normSq z ≤ 0 := by rw [hns]; linarith
+  rw [t4h_denom, Real.smoothTransition.zero_of_nonpos hle, add_zero, hns]
+
+lemma t4h_contDiff_denom (r : ℕ) : ContDiff ℝ r t4h_denom := by
+  have hns : ContDiff ℝ r (fun z : ℂ => Complex.normSq z) := by
+    have heq : (fun z : ℂ => Complex.normSq z) = fun z => z.re ^ 2 + z.im ^ 2 := by
+      ext z; simp [Complex.normSq_apply, sq]
+    rw [heq]
+    exact (Complex.reCLM.contDiff.pow 2).add (Complex.imCLM.contDiff.pow 2)
+  have htr : ContDiff ℝ r (fun z : ℂ => Real.smoothTransition (2 - 8 * Complex.normSq z)) :=
+    Real.smoothTransition.contDiff.comp (contDiff_const.sub (contDiff_const.mul hns))
+  exact hns.add htr
+
+noncomputable def t4h_retract1 (z : ℂ) : ℂ :=
+  ((Real.sqrt (t4h_denom z))⁻¹ : ℝ) • z
+
+lemma t4h_contDiff_retract1 (r : ℕ) : ContDiff ℝ r t4h_retract1 := by
+  rw [contDiff_iff_contDiffAt]
+  intro z
+  have hpos : 0 < t4h_denom z := t4h_denom_pos z
+  have hsqrt : ContDiffAt ℝ r (fun w : ℂ => Real.sqrt (t4h_denom w)) z :=
+    ((t4h_contDiff_denom r).contDiffAt).sqrt hpos.ne'
+  have hinv : ContDiffAt ℝ r (fun w : ℂ => (Real.sqrt (t4h_denom w))⁻¹) z :=
+    hsqrt.inv (Real.sqrt_pos.2 hpos).ne'
+  exact hinv.smul contDiffAt_id
+
+lemma t4h_retract1_self {z : ℂ} (hz : ‖z‖ = 1) : t4h_retract1 z = z := by
+  have hge : 1 / 2 ≤ ‖z‖ := by linarith
+  simp [t4h_retract1, t4h_denom_eq_normSq hge, hz]
+
+lemma t4h_norm_retract1 {z : ℂ} (hz : 1 / 2 ≤ ‖z‖) : ‖t4h_retract1 z‖ = 1 := by
+  have hzpos : 0 < ‖z‖ := by linarith
+  simp only [t4h_retract1, norm_smul, Real.norm_eq_abs, abs_inv,
+    t4h_denom_eq_normSq hz, Real.sqrt_sq (norm_nonneg z), abs_of_nonneg (norm_nonneg z)]
+  exact inv_mul_cancel₀ hzpos.ne'
+
+noncomputable def t4h_retract_fun (z : Fin 4 → ℂ) : Fin 4 → ℂ :=
+  fun i => t4h_retract1 (z i)
+
+lemma t4h_contDiff_retract (r : ℕ) : ContDiff ℝ r t4h_retract_fun :=
+  contDiff_pi.2 fun i => (t4h_contDiff_retract1 r).comp (contDiff_apply ℝ ℂ i)
+
+noncomputable def t4h_retract : C(Fin 4 → ℂ, Fin 4 → ℂ) :=
+  ⟨t4h_retract_fun, (t4h_contDiff_retract 0).continuous⟩
+
+lemma t4h_retract_self {x : Fin 4 → ℂ} (hx : x ∈ t4_T4) : t4h_retract x = x := by
+  ext i
+  exact t4h_retract1_self (hx i)
+
+lemma t4h_retract_mem {x : Fin 4 → ℂ} (hx : x ∈ t4_T4) {y : Fin 4 → ℂ} (hy : ‖y - x‖ < 1 / 2) :
+    t4h_retract y ∈ t4_T4 := by
+  intro i
+  have hi : ‖y i - x i‖ < 1 / 2 := (norm_le_pi_norm (y - x) i).trans_lt hy
+  have hxi : ‖x i‖ = 1 := hx i
+  have hyi : 1 / 2 ≤ ‖y i‖ := by
+    have htri : ‖x i‖ ≤ ‖x i - y i‖ + ‖y i‖ := by
+      simpa [sub_add_cancel] using norm_add_le (x i - y i) (y i)
+    rw [norm_sub_rev, hxi] at htri
+    linarith
+  exact t4h_norm_retract1 hyi
+
+/-- Every continuous 2-cycle in `t4_T4` is continuously homologous in `t4_T4` to a rational
+combination of the six coordinate 2-tori `t4_torusCycle a b`. -/
+theorem t4_torus_h2_span_continuous {c : Chain 2 (Fin 4 → ℂ)}
+    (hcX : ChainIn t4_T4 c) (hcC : boundary 1 c = 0) :
+    ∃ (q : Fin 4 → Fin 4 → ℚ) (B : Chain 3 (Fin 4 → ℂ)),
+      ChainIn t4_T4 B ∧
+      boundary 2 B = c - ∑ a : Fin 4, ∑ b : Fin 4, if a < b then q a b • t4_torusCycle a b else 0 := by
+  obtain ⟨cS, B₁, hcSX, hcSS, hcSC, hB₁X, hB₁bd⟩ :=
+    th_smooth_homologous_cycle_of_retract t4h_retract (ε := 1 / 2) (by norm_num)
+      t4h_contDiff_retract (fun x hx => t4h_retract_self hx)
+      (fun x hx y hy => t4h_retract_mem hx hy) hcX hcC
+  obtain ⟨q, B₂, hB₂X, _, hB₂bd⟩ := t4_torus_h2_span hcSX hcSS hcSC
+  refine ⟨q, B₁ + B₂, th_chainIn_add hB₁X hB₂X, ?_⟩
+  rw [map_add, hB₁bd, hB₂bd]
+  abel
+
+/-! ### Pushforward along maps continuous only on `X` (`pushChainOn`) -/
+
+noncomputable def pushSimplexOn {k : ℕ} {E F : Type*} [TopologicalSpace E] [TopologicalSpace F]
+    (X : Set E) (f : E → F) (hf : ContinuousOn f X) (s : Simplex k E) : Simplex k F := by
+  classical
+  exact if hs : ∀ t, s t ∈ X then
+    ⟨fun t => f (s t), hf.comp_continuous s.continuous hs⟩
+  else
+    ContinuousMap.const (BarySimplex k) (f (s (_root_.stdSimplex.vertex 0)))
+
+lemma th_pushSimplexOn_eq {k : ℕ} {E F : Type*} [TopologicalSpace E] [TopologicalSpace F]
+    {X : Set E} {f : E → F} {hf : ContinuousOn f X} {s : Simplex k E} (hs : ∀ t, s t ∈ X)
+    (t : BarySimplex k) :
+    pushSimplexOn X f hf s t = f (s t) := by
+  simp [pushSimplexOn, dif_pos hs]
+
+lemma th_simplexFace_pushSimplexOn {m : ℕ} {E F : Type*} [TopologicalSpace E] [TopologicalSpace F]
+    {X : Set E} {f : E → F} {hf : ContinuousOn f X} {s : Simplex (m + 1) E} (hs : ∀ t, s t ∈ X)
+    (i : Fin (m + 2)) :
+    simplexFace (pushSimplexOn X f hf s) i = pushSimplexOn X f hf (simplexFace s i) := by
+  ext t
+  have hface : ∀ u, simplexFace s i u ∈ X := fun u => hs (_root_.stdSimplex.map i.succAbove u)
+  rw [simplexFace, ContinuousMap.comp_apply, th_pushSimplexOn_eq hs, th_pushSimplexOn_eq hface]
+  rfl
+
+/-- Pushforward of singular chains along a map `f` that only needs to be continuous on `X`. -/
+noncomputable def pushChainOn {k : ℕ} {E F : Type*} [TopologicalSpace E] [TopologicalSpace F]
+    (X : Set E) (f : E → F) (hf : ContinuousOn f X) : Chain k E →ₗ[ℚ] Chain k F :=
+  Finsupp.lmapDomain ℚ ℚ (pushSimplexOn X f hf)
+
+lemma pushChainOn_single {k : ℕ} {E F : Type*} [TopologicalSpace E] [TopologicalSpace F]
+    (X : Set E) (f : E → F) (hf : ContinuousOn f X) (s : Simplex k E) (q : ℚ) :
+    pushChainOn X f hf (Finsupp.single s q) = Finsupp.single (pushSimplexOn X f hf s) q := by
+  simp [pushChainOn]
+
+private lemma th_chain_eq_sum_support {k : ℕ} {E : Type*} [TopologicalSpace E] (c : Chain k E) :
+    c = ∑ s ∈ c.support, (c s) • Finsupp.single s (1 : ℚ) := by
+  conv_lhs => rw [← Finsupp.sum_single c]
+  rw [Finsupp.sum]
+  refine Finset.sum_congr rfl fun s _ => ?_
+  simp [Finsupp.smul_single]
+
+theorem chainIn_pushChainOn {k : ℕ} {E F : Type*} [TopologicalSpace E] [TopologicalSpace F]
+    {X : Set E} {Y : Set F} {f : E → F} {hf : ContinuousOn f X} (hfY : Set.MapsTo f X Y)
+    {c : Chain k E} (hcX : ChainIn X c) :
+    ChainIn Y (pushChainOn X f hf c) := by
+  refine (chain_mem_supported_iff {s : Simplex k F | ∀ t, s t ∈ Y} _).1 ?_
+  rw [th_chain_eq_sum_support c, map_sum]
+  refine Submodule.sum_mem _ fun s hs => ?_
+  have hne : c s ≠ 0 := Finsupp.mem_support_iff.mp hs
+  rw [map_smul, pushChainOn_single]
+  refine Submodule.smul_mem _ _ (Finsupp.single_mem_supported ℚ _ fun t => ?_)
+  rw [th_pushSimplexOn_eq (hcX s hne)]
+  exact hfY (hcX s hne t)
+
+theorem boundary_pushChainOn {m : ℕ} {E F : Type*} [TopologicalSpace E] [TopologicalSpace F]
+    {X : Set E} {f : E → F} (hf : ContinuousOn f X)
+    {c : Chain (m + 1) E} (hcX : ChainIn X c) :
+    boundary m (pushChainOn X f hf c) = pushChainOn X f hf (boundary m c) := by
+  conv_lhs => rw [th_chain_eq_sum_support c]
+  conv_rhs => rw [th_chain_eq_sum_support c]
+  simp only [map_sum, map_smul, pushChainOn_single]
+  refine Finset.sum_congr rfl fun s hs => ?_
+  congr 1
+  have hsX : ∀ t, s t ∈ X := hcX s (Finsupp.mem_support_iff.mp hs)
+  rw [boundary, Finsupp.linearCombination_single, one_smul, boundary,
+    Finsupp.linearCombination_single, one_smul, map_sum]
+  refine Finset.sum_congr rfl fun i _ => ?_
+  rw [pushChainOn_single, th_simplexFace_pushSimplexOn hsX i]
+
+theorem pushChainOn_comp {k : ℕ} {E F G : Type*}
+    [TopologicalSpace E] [TopologicalSpace F] [TopologicalSpace G]
+    {X : Set E} {Y : Set F} {f : E → F} {g : F → G}
+    {hf : ContinuousOn f X} {hg : ContinuousOn g Y} (hXY : Set.MapsTo f X Y)
+    {c : Chain k E} (hcX : ChainIn X c) :
+    pushChainOn Y g hg (pushChainOn X f hf c) = pushChainOn X (g ∘ f) (hg.comp hf hXY) c := by
+  conv_lhs => rw [th_chain_eq_sum_support c]
+  conv_rhs => rw [th_chain_eq_sum_support c]
+  simp only [map_sum, map_smul, pushChainOn_single]
+  refine Finset.sum_congr rfl fun s hs => ?_
+  congr 2
+  have hsX : ∀ t, s t ∈ X := hcX s (Finsupp.mem_support_iff.mp hs)
+  have hfsY : ∀ t, pushSimplexOn X f hf s t ∈ Y := fun t => by
+    rw [th_pushSimplexOn_eq hsX]
+    exact hXY (hsX t)
+  ext t
+  rw [th_pushSimplexOn_eq hfsY, th_pushSimplexOn_eq hsX, th_pushSimplexOn_eq hsX]
+  rfl
+
+theorem pushChainOn_congr_id {k : ℕ} {E : Type*} [TopologicalSpace E]
+    {X : Set E} {f : E → E} (hf : ContinuousOn f X) (hid : ∀ x ∈ X, f x = x)
+    {c : Chain k E} (hcX : ChainIn X c) :
+    pushChainOn X f hf c = c := by
+  conv_lhs => rw [th_chain_eq_sum_support c]
+  conv_rhs => rw [th_chain_eq_sum_support c]
+  rw [map_sum]
+  refine Finset.sum_congr rfl fun s hs => ?_
+  rw [map_smul, pushChainOn_single]
+  congr 1
+  have hsX : ∀ t, s t ∈ X := hcX s (Finsupp.mem_support_iff.mp hs)
+  have heq : pushSimplexOn X f hf s = s := by
+    ext t
+    rw [th_pushSimplexOn_eq hsX]
+    exact hid (s t) (hsX t)
+  rw [heq]
+
+/-! ### Topological `T^4` transfer to smooth projective varieties -/
+
+/-- Rational combination `∑_{a<b} q a b • C a b` of arbitrary degree-2 generator chains. -/
+noncomputable def torusGenComb {E : Type*} [TopologicalSpace E]
+    (C : Fin 4 → Fin 4 → Chain 2 E) (q : Fin 4 → Fin 4 → ℚ) : Chain 2 E :=
+  ∑ a : Fin 4, ∑ b : Fin 4, if a < b then q a b • C a b else 0
+
+/-- Given continuous homeomorphic maps `φ : t4_T4 ↔ X : ψ` and smooth 2-chains `C a b` in `X`
+continuously homologous in `X` to `pushChainOn t4_T4 φ hφ (t4_torusCycle a b)`, every smooth
+2-cycle on `X` is smoothly homologous in `X` to a rational combination of `C a b`. -/
+theorem torus_deg2_homologous_of_homeo_gens {n d : ℕ} {X : Set (HSpace n)}
+    (hX : SmoothProj n d X) {φ : (Fin 4 → ℂ) → HSpace n} {ψ : HSpace n → (Fin 4 → ℂ)}
+    (hφ : ContinuousOn φ t4_T4) (hφX : Set.MapsTo φ t4_T4 X)
+    (hψ : ContinuousOn ψ X) (hψX : Set.MapsTo ψ X t4_T4)
+    (hφψ : ∀ P ∈ X, φ (ψ P) = P)
+    (C : Fin 4 → Fin 4 → Chain 2 (HSpace n))
+    (hCS : ∀ a b, a < b → IsSmoothChain (C a b))
+    (hCH : ∀ a b, a < b → ∃ H : Chain 3 (HSpace n), ChainIn X H ∧
+      boundary 2 H = pushChainOn t4_T4 φ hφ (t4_torusCycle a b) - C a b)
+    {c : Chain 2 (HSpace n)} (hcX : ChainIn X c) (hcS : IsSmoothChain c) (hcC : boundary 1 c = 0) :
+    ∃ (q : Fin 4 → Fin 4 → ℚ) (B : Chain 3 (HSpace n)),
+      ChainIn X B ∧ IsSmoothChain B ∧ boundary 2 B = c - torusGenComb C q := by
+  have hψcX : ChainIn t4_T4 (pushChainOn X ψ hψ c) := chainIn_pushChainOn hψX hcX
+  have hψcC : boundary 1 (pushChainOn X ψ hψ c) = 0 := by
+    rw [boundary_pushChainOn hψ hcX, hcC, map_zero]
+  obtain ⟨q, B₀, hB₀X, hB₀bd⟩ := t4_torus_h2_span_continuous hψcX hψcC
+  have hback : pushChainOn t4_T4 φ hφ (pushChainOn X ψ hψ c) = c := by
+    rw [pushChainOn_comp hψX hcX]
+    exact pushChainOn_congr_id (hφ.comp hψ hψX) (fun P hP => hφψ P hP) hcX
+  choose H hHX hHbd using fun a : Fin 4 => fun b : Fin 4 => fun hab : a < b => hCH a b hab
+  let Hcomb : Chain 3 (HSpace n) :=
+    ∑ a : Fin 4, ∑ b : Fin 4, if hab : a < b then q a b • H a b hab else 0
+  have hHcombX : ChainIn X Hcomb := by
+    refine (chain_mem_supported_iff {s : Simplex 3 (HSpace n) | ∀ t, s t ∈ X} Hcomb).1 ?_
+    refine Submodule.sum_mem _ fun a _ => Submodule.sum_mem _ fun b _ => ?_
+    split_ifs with hab
+    · exact Submodule.smul_mem _ _
+        ((chain_mem_supported_iff {s : Simplex 3 (HSpace n) | ∀ t, s t ∈ X} _).2 (hHX a b hab))
+    · exact Submodule.zero_mem _
+  have hHcomb_bd : boundary 2 Hcomb =
+      (∑ a : Fin 4, ∑ b : Fin 4,
+        if a < b then q a b • pushChainOn t4_T4 φ hφ (t4_torusCycle a b) else 0) -
+        torusGenComb C q := by
+    dsimp only [Hcomb, torusGenComb]
+    rw [map_sum, ← Finset.sum_sub_distrib]
+    refine Finset.sum_congr rfl fun a _ => ?_
+    rw [map_sum, ← Finset.sum_sub_distrib]
+    refine Finset.sum_congr rfl fun b _ => ?_
+    split_ifs with hab
+    · rw [map_smul, hHbd a b hab, smul_sub]
+    · simp
+  let Bcont : Chain 3 (HSpace n) := pushChainOn t4_T4 φ hφ B₀ + Hcomb
+  have hBcontX : ChainIn X Bcont := th_chainIn_add (chainIn_pushChainOn hφX hB₀X) hHcombX
+  have hBcont_bd : boundary 2 Bcont = c - torusGenComb C q := by
+    dsimp only [Bcont]
+    have hsum : pushChainOn t4_T4 φ hφ
+        (∑ a : Fin 4, ∑ b : Fin 4, if a < b then q a b • t4_torusCycle a b else 0) =
+        ∑ a : Fin 4, ∑ b : Fin 4,
+          if a < b then q a b • pushChainOn t4_T4 φ hφ (t4_torusCycle a b) else 0 := by
+      rw [map_sum]
+      refine Finset.sum_congr rfl fun a _ => ?_
+      rw [map_sum]
+      refine Finset.sum_congr rfl fun b _ => ?_
+      split_ifs <;> simp [map_smul]
+    rw [map_add, boundary_pushChainOn hφ hB₀X, hB₀bd, map_sub, hback, hsum, hHcomb_bd]
+    abel
+  have hbdS : IsSmoothChain (boundary 2 Bcont) := by
+    rw [hBcont_bd]
+    refine isSmoothChain_sub hcS ?_
+    rw [← mem_smoothChains_iff]
+    refine Submodule.sum_mem _ fun a _ => Submodule.sum_mem _ fun b _ => ?_
+    split_ifs with hab
+    · exact Submodule.smul_mem _ _ ((mem_smoothChains_iff _).2 (hCS a b hab))
+    · exact Submodule.zero_mem _
+  obtain ⟨B, hBX, hBS, hB⟩ := smoothing_rel_boundary hX Bcont hBcontX hbdS
+  exact ⟨q, B, hBX, hBS, by rw [hB, hBcont_bd]⟩
+
+/-- Generator-free topological `T^4` transfer: produces six smooth 2-cycles `C a b` in `X`
+(continuously homologous to `φ_# T_ab`) spanning every smooth 2-cycle in `X` modulo smooth
+3-boundaries in `X`. -/
+theorem torus_deg2_homologous_of_homeo {n d : ℕ} {X : Set (HSpace n)}
+    (hX : SmoothProj n d X) {φ : (Fin 4 → ℂ) → HSpace n} {ψ : HSpace n → (Fin 4 → ℂ)}
+    (hφ : ContinuousOn φ t4_T4) (hφX : Set.MapsTo φ t4_T4 X)
+    (hψ : ContinuousOn ψ X) (hψX : Set.MapsTo ψ X t4_T4)
+    (hφψ : ∀ P ∈ X, φ (ψ P) = P) :
+    ∃ C : Fin 4 → Fin 4 → Chain 2 (HSpace n),
+      (∀ a b, ChainIn X (C a b) ∧ IsSmoothChain (C a b) ∧ boundary 1 (C a b) = 0 ∧
+        ∃ H : Chain 3 (HSpace n), ChainIn X H ∧
+          boundary 2 H = pushChainOn t4_T4 φ hφ (t4_torusCycle a b) - C a b) ∧
+      ∀ {c : Chain 2 (HSpace n)}, ChainIn X c → IsSmoothChain c → boundary 1 c = 0 →
+        ∃ (q : Fin 4 → Fin 4 → ℚ) (B : Chain 3 (HSpace n)),
+          ChainIn X B ∧ IsSmoothChain B ∧ boundary 2 B = c - torusGenComb C q := by
+  have hgen : ∀ a b : Fin 4, ∃ (C0 : Chain 2 (HSpace n)) (H0 : Chain 3 (HSpace n)),
+      ChainIn X C0 ∧ IsSmoothChain C0 ∧ boundary 1 C0 = 0 ∧
+      ChainIn X H0 ∧ boundary 2 H0 = pushChainOn t4_T4 φ hφ (t4_torusCycle a b) - C0 := by
+    intro a b
+    have hcX : ChainIn X (pushChainOn t4_T4 φ hφ (t4_torusCycle a b)) :=
+      chainIn_pushChainOn hφX (t4_torusCycle_chainIn a b)
+    have hcC : boundary 1 (pushChainOn t4_T4 φ hφ (t4_torusCycle a b)) = 0 := by
+      rw [boundary_pushChainOn hφ (t4_torusCycle_chainIn a b)]
+      have hbd0 : boundary 1 (t4_torusCycle a b) = 0 := t4_torusCycle_isCycle a b
+      rw [hbd0, map_zero]
+    exact exists_smooth_homologous_cycle hX hcX hcC
+  choose C H hCX hCS hCC hHX hHbd using hgen
+  refine ⟨C, fun a b => ⟨hCX a b, hCS a b, hCC a b, H a b, hHX a b, hHbd a b⟩, ?_⟩
+  intro c hcX hcS hcC
+  exact torus_deg2_homologous_of_homeo_gens hX hφ hφX hψ hψX hφψ C
+    (fun a b _ => hCS a b) (fun a b _ => ⟨H a b, hHX a b, hHbd a b⟩) hcX hcS hcC
+
+/-- Period identity for forms closed along `X`, using given smooth representatives `C a b`. -/
+theorem torus_period_eq_of_homeo_gens {n d : ℕ} {X : Set (HSpace n)}
+    (hX : SmoothProj n d X) {φ : (Fin 4 → ℂ) → HSpace n} {ψ : HSpace n → (Fin 4 → ℂ)}
+    (hφ : ContinuousOn φ t4_T4) (hφX : Set.MapsTo φ t4_T4 X)
+    (hψ : ContinuousOn ψ X) (hψX : Set.MapsTo ψ X t4_T4)
+    (hφψ : ∀ P ∈ X, φ (ψ P) = P)
+    (C : Fin 4 → Fin 4 → Chain 2 (HSpace n))
+    (hCS : ∀ a b, a < b → IsSmoothChain (C a b))
+    (hCH : ∀ a b, a < b → ∃ H : Chain 3 (HSpace n), ChainIn X H ∧
+      boundary 2 H = pushChainOn t4_T4 φ hφ (t4_torusCycle a b) - C a b)
+    {ω : AmbientForm (HSpace n) 2} (hω : ∀ r : ℕ, ContDiff ℝ r ω) (hωX : ClosedAlong X ω)
+    {c : Chain 2 (HSpace n)} (hcX : ChainIn X c) (hcS : IsSmoothChain c) (hcC : boundary 1 c = 0) :
+    ∃ q : Fin 4 → Fin 4 → ℚ, period ω c =
+      ∑ a : Fin 4, ∑ b : Fin 4, if a < b then (q a b : ℂ) * period ω (C a b) else 0 := by
+  obtain ⟨q, B, hBX, hBS, hB⟩ :=
+    torus_deg2_homologous_of_homeo_gens hX hφ hφX hψ hψX hφψ C hCS hCH hcX hcS hcC
+  refine ⟨q, ?_⟩
+  rw [period_eq_of_homologous_of_closedAlong hω hωX hBX hBS hB, torusGenComb, pn_period_sum]
+  refine Finset.sum_congr rfl fun a _ => ?_
+  rw [pn_period_sum]
+  refine Finset.sum_congr rfl fun b _ => ?_
+  split_ifs
+  · rw [period_smul]
+  · simp [period]
+
+/-- `OffDiagonalTest` period identity for arbitrary smooth 2-cycles on a smooth projective `X`
+merely homeomorphic to `t4_T4`, using given smooth representatives `C a b` with `q` independent
+of the test form `ω`. -/
+theorem torus_offDiagonal_period_eq_of_homeo_gens {n d : ℕ} {X : Set (HSpace n)}
+    (hX : SmoothProj n d X) {φ : (Fin 4 → ℂ) → HSpace n} {ψ : HSpace n → (Fin 4 → ℂ)}
+    (hφ : ContinuousOn φ t4_T4) (hφX : Set.MapsTo φ t4_T4 X)
+    (hψ : ContinuousOn ψ X) (hψX : Set.MapsTo ψ X t4_T4)
+    (hφψ : ∀ P ∈ X, φ (ψ P) = P)
+    (C : Fin 4 → Fin 4 → Chain 2 (HSpace n))
+    (hCS : ∀ a b, a < b → IsSmoothChain (C a b))
+    (hCH : ∀ a b, a < b → ∃ H : Chain 3 (HSpace n), ChainIn X H ∧
+      boundary 2 H = pushChainOn t4_T4 φ hφ (t4_torusCycle a b) - C a b)
+    {c : Chain (2 * 1) (HSpace n)} (hcX : ChainIn X c) (hcS : IsSmoothChain c)
+    (hcC : boundary 1 c = 0) :
+    ∃ q : Fin 4 → Fin 4 → ℚ, ∀ ω : AmbientForm (HSpace n) (2 * 1), OffDiagonalTest X d 1 ω →
+      period ω c = ∑ a : Fin 4, ∑ b : Fin 4,
+        if a < b then (q a b : ℂ) * period ω (C a b) else 0 := by
+  obtain ⟨q, B, hBX, hBS, hB⟩ :=
+    torus_deg2_homologous_of_homeo_gens hX hφ hφX hψ hψX hφψ C hCS hCH hcX hcS hcC
+  refine ⟨q, fun ω hω => ?_⟩
+  rw [period_eq_of_homologous_of_closedAlong hω.1 (closedAlong_of_offDiagonalTest hX hω) hBX hBS hB,
+    torusGenComb, pn_period_sum]
+  refine Finset.sum_congr rfl fun a _ => ?_
+  rw [pn_period_sum]
+  refine Finset.sum_congr rfl fun b _ => ?_
+  split_ifs
+  · rw [period_smul]
+  · simp [period]
+
+/-- Generator-free `OffDiagonalTest` period identity for arbitrary smooth 2-cycles on any
+smooth projective `X` continuously homeomorphic to `t4_T4`. -/
+theorem torus_offDiagonal_period_eq_of_homeo {n d : ℕ} {X : Set (HSpace n)}
+    (hX : SmoothProj n d X) {φ : (Fin 4 → ℂ) → HSpace n} {ψ : HSpace n → (Fin 4 → ℂ)}
+    (hφ : ContinuousOn φ t4_T4) (hφX : Set.MapsTo φ t4_T4 X)
+    (hψ : ContinuousOn ψ X) (hψX : Set.MapsTo ψ X t4_T4)
+    (hφψ : ∀ P ∈ X, φ (ψ P) = P) :
+    ∃ C : Fin 4 → Fin 4 → Chain (2 * 1) (HSpace n),
+      (∀ a b, ChainIn X (C a b) ∧ IsSmoothChain (C a b) ∧ boundary 1 (C a b) = 0 ∧
+        ∃ H : Chain 3 (HSpace n), ChainIn X H ∧
+          boundary 2 H = pushChainOn t4_T4 φ hφ (t4_torusCycle a b) - C a b) ∧
+      ∀ {c : Chain (2 * 1) (HSpace n)}, ChainIn X c → IsSmoothChain c → boundary 1 c = 0 →
+        ∃ q : Fin 4 → Fin 4 → ℚ, ∀ ω : AmbientForm (HSpace n) (2 * 1), OffDiagonalTest X d 1 ω →
+          period ω c = ∑ a : Fin 4, ∑ b : Fin 4,
+            if a < b then (q a b : ℂ) * period ω (C a b) else 0 := by
+  obtain ⟨C, hCprop, hCspan⟩ := torus_deg2_homologous_of_homeo hX hφ hφX hψ hψX hφψ
+  refine ⟨C, hCprop, fun {c} hcX hcS hcC => ?_⟩
+  obtain ⟨q, B, hBX, hBS, hB⟩ := hCspan hcX hcS hcC
+  refine ⟨q, fun ω hω => ?_⟩
+  rw [period_eq_of_homologous_of_closedAlong hω.1 (closedAlong_of_offDiagonalTest hX hω) hBX hBS hB,
+    torusGenComb, pn_period_sum]
+  refine Finset.sum_congr rfl fun a _ => ?_
+  rw [pn_period_sum]
+  refine Finset.sum_congr rfl fun b _ => ?_
+  split_ifs
+  · rw [period_smul]
+  · simp [period]
+
+end T4HomeoTransfer
+
+
+/-! ## Segre products of smooth projective varieties are smooth projective (Claude)
+
+`segreProd_smoothProj`: if `C₁ ⊆ HSpace a`, `C₂ ⊆ HSpace b` are smooth projective of complex
+dimensions `d₁`, `d₂`, then so is the Segre product `segreProd C₁ C₂ ⊆ HSpace (a*b+a+b)`, of dimension
+`d₁ + d₂`. Equations: the `2×2` minors of the coordinate matrix plus the equations of each factor
+applied to every column and every row (`segreProd_projAlg`). Charts: products of charts, with inverse
+read off through the partial traces. -/
+
+section SegreProjAlg
+
+open MvPolynomial
+
+variable {a b : ℕ}
+
+lemma segreVec_idx (z : Fin (a + 1) → ℂ) (w : Fin (b + 1) → ℂ) (i : Fin (a + 1)) (j : Fin (b + 1)) :
+    segreVec z w (segreIdx a b (i, j)) = z i * w j := by
+  simp [segreVec]
+
+lemma segreVec_ne_zero {z : Fin (a + 1) → ℂ} {w : Fin (b + 1) → ℂ} (hz : z ≠ 0) (hw : w ≠ 0) :
+    segreVec z w ≠ 0 := by
+  obtain ⟨i, hi⟩ := Function.ne_iff.1 hz
+  obtain ⟨j, hj⟩ := Function.ne_iff.1 hw
+  intro h
+  have := congrFun h (segreIdx a b (i, j))
+  rw [segreVec_idx] at this
+  exact mul_ne_zero hi hj this
+
+/-- A `2×2` minor of the coordinate matrix. -/
+noncomputable def segreMinor (q : (Fin (a + 1) × Fin (b + 1)) × (Fin (a + 1) × Fin (b + 1))) :
+    MvPolynomial (Fin (a * b + a + b + 1)) ℂ :=
+  X (segreIdx a b (q.1.1, q.1.2)) * X (segreIdx a b (q.2.1, q.2.2)) -
+    X (segreIdx a b (q.1.1, q.2.2)) * X (segreIdx a b (q.2.1, q.1.2))
+
+/-- The equations of the Segre product. -/
+def segreEqs (E₁ : Set (MvPolynomial (Fin (a + 1)) ℂ)) (E₂ : Set (MvPolynomial (Fin (b + 1)) ℂ)) :
+    Set (MvPolynomial (Fin (a * b + a + b + 1)) ℂ) :=
+  {p | (∃ q, p = segreMinor q) ∨
+    (∃ f ∈ E₁, ∃ j : Fin (b + 1), p = rename (fun i => segreIdx a b (i, j)) f) ∨
+    (∃ g ∈ E₂, ∃ i : Fin (a + 1), p = rename (fun j => segreIdx a b (i, j)) g)}
+
+/-- A nonzero vector all of whose `2×2` minors vanish is a tensor product of nonzero vectors. -/
+lemma segre_rank_one {Z : Fin (a * b + a + b + 1) → ℂ} (hZ : Z ≠ 0)
+    (hm : ∀ q, eval Z (segreMinor q) = 0) :
+    ∃ z w, z ≠ 0 ∧ w ≠ 0 ∧ Z = segreVec z w := by
+  obtain ⟨k, hk⟩ := Function.ne_iff.1 hZ
+  set p := (segreIdx a b).symm k with hp
+  have hk' : Z (segreIdx a b (p.1, p.2)) ≠ 0 := by simpa [hp] using hk
+  let c := Z (segreIdx a b (p.1, p.2))
+  refine ⟨fun i => Z (segreIdx a b (i, p.2)), fun j => Z (segreIdx a b (p.1, j)) / c, ?_, ?_, ?_⟩
+  · exact Function.ne_iff.2 ⟨p.1, hk'⟩
+  · refine Function.ne_iff.2 ⟨p.2, ?_⟩
+    simp only [Pi.zero_apply]
+    exact div_ne_zero hk' hk'
+  · funext m
+    obtain ⟨⟨i, j⟩, rfl⟩ := (segreIdx a b).surjective m
+    rw [segreVec_idx]
+    have h := hm ((i, j), (p.1, p.2))
+    simp only [segreMinor, map_sub, map_mul, eval_X] at h
+    have hc : c ≠ 0 := hk'
+    rw [mul_div_assoc', eq_div_iff hc]
+    linear_combination h
+
+lemma segreVec_comp_col (z : Fin (a + 1) → ℂ) (w : Fin (b + 1) → ℂ) (j : Fin (b + 1)) :
+    (segreVec z w ∘ fun i => segreIdx a b (i, j)) = w j • z := by
+  funext i; simp [segreVec_idx, mul_comm]
+
+lemma segreVec_comp_row (z : Fin (a + 1) → ℂ) (w : Fin (b + 1) → ℂ) (i : Fin (a + 1)) :
+    (segreVec z w ∘ fun j => segreIdx a b (i, j)) = z i • w := by
+  funext j; simp [segreVec_idx]
+
+/-- The Segre product of projective algebraic sets is projective algebraic. -/
+theorem segreProd_projAlg {C₁ : Set (HSpace a)} {C₂ : Set (HSpace b)} (h₁ : ProjAlg a C₁)
+    (h₂ : ProjAlg b C₂) : ProjAlg (a * b + a + b) (segreProd C₁ C₂) := by
+  obtain ⟨E₁, hE₁, hm₁⟩ := h₁
+  obtain ⟨E₂, hE₂, hm₂⟩ := h₂
+  refine ⟨segreEqs E₁ E₂, ?_, ?_⟩
+  · rintro p (⟨q, rfl⟩ | ⟨f, hf, j, rfl⟩ | ⟨g, hg, i, rfl⟩)
+    · refine ⟨2, ?_⟩
+      exact ((isHomogeneous_X ℂ _).mul (isHomogeneous_X ℂ _)).sub
+        ((isHomogeneous_X ℂ _).mul (isHomogeneous_X ℂ _))
+    · obtain ⟨e, he⟩ := hE₁ f hf
+      exact ⟨e, he.rename_isHomogeneous⟩
+    · obtain ⟨e, he⟩ := hE₂ g hg
+      exact ⟨e, he.rename_isHomogeneous⟩
+  intro x
+  constructor
+  · rintro ⟨P, hP, Q, hQ, rfl⟩
+    obtain ⟨z, hz, rfl, hzf⟩ := (hm₁ P).1 hP
+    obtain ⟨w, hw, rfl, hwf⟩ := (hm₂ Q).1 hQ
+    refine ⟨segreVec z w, segreVec_ne_zero hz hw, (segre_projPt z w).symm, ?_⟩
+    rintro p (⟨q, rfl⟩ | ⟨f, hf, j, rfl⟩ | ⟨g, hg, i, rfl⟩)
+    · simp only [segreMinor, map_sub, map_mul, eval_X, segreVec_idx]
+      ring
+    · obtain ⟨e, he⟩ := hE₁ f hf
+      rw [eval_rename, segreVec_comp_col, ret_eval_smul_of_isHomogeneous he, hzf f hf, mul_zero]
+    · obtain ⟨e, he⟩ := hE₂ g hg
+      rw [eval_rename, segreVec_comp_row, ret_eval_smul_of_isHomogeneous he, hwf g hg, mul_zero]
+  · rintro ⟨Z, hZ, rfl, hZf⟩
+    obtain ⟨z, w, hz, hw, rfl⟩ := segre_rank_one hZ fun q => hZf _ (Or.inl ⟨q, rfl⟩)
+    obtain ⟨j, hj⟩ := Function.ne_iff.1 hw
+    obtain ⟨i, hi⟩ := Function.ne_iff.1 hz
+    refine ⟨projPt z, (hm₁ _).2 ⟨z, hz, rfl, fun f hf => ?_⟩, projPt w,
+      (hm₂ _).2 ⟨w, hw, rfl, fun g hg => ?_⟩, segre_projPt z w⟩
+    · obtain ⟨e, he⟩ := hE₁ f hf
+      have h0 := hZf _ (Or.inr (Or.inl ⟨f, hf, j, rfl⟩))
+      rw [eval_rename, segreVec_comp_col, ret_eval_smul_of_isHomogeneous he] at h0
+      exact (mul_eq_zero.1 h0).resolve_left (pow_ne_zero _ hj)
+    · obtain ⟨e, he⟩ := hE₂ g hg
+      have h0 := hZf _ (Or.inr (Or.inr ⟨g, hg, i, rfl⟩))
+      rw [eval_rename, segreVec_comp_row, ret_eval_smul_of_isHomogeneous he] at h0
+      exact (mul_eq_zero.1 h0).resolve_left (pow_ne_zero _ hi)
+
+end SegreProjAlg
+
+section SegreSmoothProj
+
+variable {a b d₁ d₂ : ℕ}
+
+lemma segreProd_isConnected {C₁ : Set (HSpace a)} {C₂ : Set (HSpace b)} (h₁ : IsConnected C₁)
+    (h₂ : IsConnected C₂) : IsConnected (segreProd C₁ C₂) := by
+  rw [segreProd, ← Set.image_prod]
+  exact (h₁.prod h₂).image _ (contDiff_segre 0).continuous.continuousOn
+
+lemma hTr_of_projAlg {n : ℕ} {C : Set (HSpace n)} (hC : ProjAlg n C) {P : HSpace n} (hP : P ∈ C) :
+    hTr P = 1 := by
+  obtain ⟨E, -, hm⟩ := hC
+  obtain ⟨z, hz, rfl, -⟩ := (hm P).1 hP
+  exact hTr_projPt hz
+
+lemma segrePr1_segre_of_tr {P : HSpace a} {Q : HSpace b} (hQ : hTr Q = 1) :
+    segrePr1 (segre P Q) = P := by rw [segrePr1_segre, hQ, one_smul]
+
+lemma segrePr2_segre_of_tr {P : HSpace a} {Q : HSpace b} (hP : hTr P = 1) :
+    segrePr2 (segre P Q) = Q := by rw [segrePr2_segre, hP, one_smul]
+
+/-- Splitting chart coordinates `Fin (d₁ + d₂) → ℂ` into two blocks, as linear maps. -/
+noncomputable def chartLL (𝕜 : Type*) [NontriviallyNormedField 𝕜] [NormedAlgebra 𝕜 ℂ] :
+    (Fin (d₁ + d₂) → ℂ) →L[𝕜] (Fin d₁ → ℂ) :=
+  ContinuousLinearMap.pi fun i => ContinuousLinearMap.proj (Fin.castAdd d₂ i)
+
+noncomputable def chartRL (𝕜 : Type*) [NontriviallyNormedField 𝕜] [NormedAlgebra 𝕜 ℂ] :
+    (Fin (d₁ + d₂) → ℂ) →L[𝕜] (Fin d₂ → ℂ) :=
+  ContinuousLinearMap.pi fun j => ContinuousLinearMap.proj (Fin.natAdd d₁ j)
+
+/-- The block coordinates. -/
+def chartL (u : Fin (d₁ + d₂) → ℂ) : Fin d₁ → ℂ := fun i => u (Fin.castAdd d₂ i)
+def chartR (u : Fin (d₁ + d₂) → ℂ) : Fin d₂ → ℂ := fun j => u (Fin.natAdd d₁ j)
+
+lemma chartLL_apply (𝕜 : Type*) [NontriviallyNormedField 𝕜] [NormedAlgebra 𝕜 ℂ]
+    (u : Fin (d₁ + d₂) → ℂ) : chartLL (d₂ := d₂) 𝕜 u = chartL u := rfl
+
+lemma chartRL_apply (𝕜 : Type*) [NontriviallyNormedField 𝕜] [NormedAlgebra 𝕜 ℂ]
+    (u : Fin (d₁ + d₂) → ℂ) : chartRL (d₁ := d₁) 𝕜 u = chartR u := rfl
+
+lemma chartL_append (v : Fin d₁ → ℂ) (w : Fin d₂ → ℂ) : chartL (Fin.append v w) = v := by
+  funext i; simp [chartL]
+
+lemma chartR_append (v : Fin d₁ → ℂ) (w : Fin d₂ → ℂ) : chartR (Fin.append v w) = w := by
+  funext j; simp [chartR]
+
+lemma append_chartL_chartR (u : Fin (d₁ + d₂) → ℂ) : Fin.append (chartL u) (chartR u) = u :=
+  Fin.append_castAdd_natAdd
+
+lemma continuous_append₂ :
+    Continuous (fun p : (Fin d₁ → ℂ) × (Fin d₂ → ℂ) => Fin.append p.1 p.2) := by
+  refine continuous_pi fun k => ?_
+  refine Fin.addCases (fun i => ?_) (fun j => ?_) k
+  · simp only [Fin.append_left]; exact (continuous_apply i).comp continuous_fst
+  · simp only [Fin.append_right]; exact (continuous_apply j).comp continuous_snd
+
+/-- The product of two lifts. -/
+noncomputable def segreLift (g₁ : HChartSpace d₁ → (Fin (a + 1) → ℂ))
+    (g₂ : HChartSpace d₂ → (Fin (b + 1) → ℂ)) : HChartSpace (d₁ + d₂) → (Fin (a * b + a + b + 1) → ℂ) :=
+  fun u => segreVec (g₁ (chartL u)) (g₂ (chartR u))
+
+lemma segreLift_differentiableAt {g₁ : HChartSpace d₁ → (Fin (a + 1) → ℂ)}
+    {g₂ : HChartSpace d₂ → (Fin (b + 1) → ℂ)} {u : HChartSpace (d₁ + d₂)}
+    (h₁ : DifferentiableAt ℂ g₁ (chartL u)) (h₂ : DifferentiableAt ℂ g₂ (chartR u)) :
+    DifferentiableAt ℂ (segreLift g₁ g₂) u := by
+  have hL : DifferentiableAt ℂ (fun t : HChartSpace (d₁ + d₂) => g₁ (chartL t)) u :=
+    h₁.comp u (chartLL (d₂ := d₂) ℂ).differentiableAt
+  have hR : DifferentiableAt ℂ (fun t : HChartSpace (d₁ + d₂) => g₂ (chartR t)) u :=
+    h₂.comp u (chartRL (d₁ := d₁) ℂ).differentiableAt
+  refine differentiableAt_pi.2 fun k => ?_
+  exact (differentiableAt_pi.1 hL _).mul (differentiableAt_pi.1 hR _)
+
+lemma eq_zero_of_chartL_chartR {v : Fin (d₁ + d₂) → ℂ} (h₁ : chartL v = 0) (h₂ : chartR v = 0) :
+    v = 0 := by
+  funext k
+  refine Fin.addCases (fun i => ?_) (fun j => ?_) k
+  · exact congrFun h₁ i
+  · exact congrFun h₂ j
+
+/-- The Segre product of smooth projective varieties of dimensions `d₁`, `d₂` is smooth projective
+of dimension `d₁ + d₂`. -/
+theorem segreProd_smoothProj {C₁ : Set (HSpace a)} {C₂ : Set (HSpace b)}
+    (h₁ : SmoothProj a d₁ C₁) (h₂ : SmoothProj b d₂ C₂) :
+    SmoothProj (a * b + a + b) (d₁ + d₂) (segreProd C₁ C₂) := by
+  obtain ⟨hA₁, hC₁, hch₁⟩ := h₁
+  obtain ⟨hA₂, hC₂, hch₂⟩ := h₂
+  refine ⟨segreProd_projAlg hA₁ hA₂, segreProd_isConnected hC₁ hC₂, ?_⟩
+  rintro _ ⟨P, hP, Q, hQ, rfl⟩
+  obtain ⟨U₁, V₁, g₁, k₁, ⟨hU₁, hg₁, hg₁X⟩, hV₁, hPV, himg₁, hk₁c, hk₁l, hinj₁⟩ := hch₁ P hP
+  obtain ⟨U₂, V₂, g₂, k₂, ⟨hU₂, hg₂, hg₂X⟩, hV₂, hQV, himg₂, hk₂c, hk₂l, hinj₂⟩ := hch₂ Q hQ
+  have tr₁ : ∀ P' ∈ C₁, hTr P' = 1 := fun _ h => hTr_of_projAlg hA₁ h
+  have tr₂ : ∀ Q' ∈ C₂, hTr Q' = 1 := fun _ h => hTr_of_projAlg hA₂ h
+  have hproj : ∀ u, projPt (segreLift g₁ g₂ u) =
+      segre (projPt (g₁ (chartL u))) (projPt (g₂ (chartR u))) := fun u => (segre_projPt _ _).symm
+  have hUo : IsOpen (chartL ⁻¹' U₁ ∩ chartR ⁻¹' U₂ : Set (HChartSpace (d₁ + d₂))) :=
+    (hU₁.preimage (chartLL (d₂ := d₂) ℂ).continuous).inter
+      (hU₂.preimage (chartRL (d₁ := d₁) ℂ).continuous)
+  have hgd : ∀ u ∈ (chartL ⁻¹' U₁ ∩ chartR ⁻¹' U₂ : Set (HChartSpace (d₁ + d₂))),
+      DifferentiableAt ℂ (segreLift g₁ g₂) u := fun u hu =>
+    segreLift_differentiableAt ((hg₁ _ hu.1).differentiableAt (hU₁.mem_nhds hu.1))
+      ((hg₂ _ hu.2).differentiableAt (hU₂.mem_nhds hu.2))
+  refine ⟨chartL ⁻¹' U₁ ∩ chartR ⁻¹' U₂, segrePr1 ⁻¹' V₁ ∩ segrePr2 ⁻¹' V₂, segreLift g₁ g₂,
+    fun S => Fin.append (k₁ (segrePr1 S)) (k₂ (segrePr2 S)), ⟨hUo, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · exact fun u hu => (hgd u hu).differentiableWithinAt
+  · intro u hu
+    refine ⟨segreVec_ne_zero (hg₁X _ hu.1).1 (hg₂X _ hu.2).1, ?_⟩
+    rw [hproj]
+    exact ⟨_, (hg₁X _ hu.1).2, _, (hg₂X _ hu.2).2, rfl⟩
+  · exact (hV₁.preimage (contDiff_segrePr1 0).continuous).inter
+      (hV₂.preimage (contDiff_segrePr2 0).continuous)
+  · refine ⟨?_, ?_⟩
+    · show segrePr1 (segre P Q) ∈ V₁
+      rw [segrePr1_segre_of_tr (tr₂ Q hQ)]; exact hPV
+    · show segrePr2 (segre P Q) ∈ V₂
+      rw [segrePr2_segre_of_tr (tr₁ P hP)]; exact hQV
+  · ext S
+    constructor
+    · rintro ⟨u, hu, rfl⟩
+      have m₁ : projPt (g₁ (chartL u)) ∈ C₁ ∩ V₁ := himg₁ ▸ ⟨_, hu.1, rfl⟩
+      have m₂ : projPt (g₂ (chartR u)) ∈ C₂ ∩ V₂ := himg₂ ▸ ⟨_, hu.2, rfl⟩
+      simp only
+      rw [hproj]
+      refine ⟨⟨_, m₁.1, _, m₂.1, rfl⟩, ?_, ?_⟩
+      · show segrePr1 _ ∈ V₁
+        rw [segrePr1_segre_of_tr (tr₂ _ m₂.1)]; exact m₁.2
+      · show segrePr2 _ ∈ V₂
+        rw [segrePr2_segre_of_tr (tr₁ _ m₁.1)]; exact m₂.2
+    · rintro ⟨⟨P', hP', Q', hQ', rfl⟩, hS₁, hS₂⟩
+      have hP'V : P' ∈ V₁ := by
+        have h := hS₁; simp only [Set.mem_preimage] at h
+        rwa [segrePr1_segre_of_tr (tr₂ _ hQ')] at h
+      have hQ'V : Q' ∈ V₂ := by
+        have h := hS₂; simp only [Set.mem_preimage] at h
+        rwa [segrePr2_segre_of_tr (tr₁ _ hP')] at h
+      obtain ⟨u₁, hu₁, e₁⟩ : P' ∈ (fun u => projPt (g₁ u)) '' U₁ := himg₁ ▸ ⟨hP', hP'V⟩
+      obtain ⟨u₂, hu₂, e₂⟩ : Q' ∈ (fun u => projPt (g₂ u)) '' U₂ := himg₂ ▸ ⟨hQ', hQ'V⟩
+      refine ⟨Fin.append u₁ u₂, ⟨?_, ?_⟩, ?_⟩
+      · show chartL (Fin.append u₁ u₂) ∈ U₁
+        rw [chartL_append]; exact hu₁
+      · show chartR (Fin.append u₁ u₂) ∈ U₂
+        rw [chartR_append]; exact hu₂
+      · simp only at e₁ e₂ ⊢
+        rw [hproj, chartL_append, chartR_append, e₁, e₂]
+  · have m₁ : Set.MapsTo segrePr1 (segreProd C₁ C₂ ∩ (segrePr1 ⁻¹' V₁ ∩ segrePr2 ⁻¹' V₂))
+        (C₁ ∩ V₁) := by
+      rintro _ ⟨⟨P', hP', Q', hQ', rfl⟩, h, -⟩
+      have h' : segrePr1 (segre P' Q') ∈ V₁ := h
+      rw [segrePr1_segre_of_tr (tr₂ _ hQ')] at h' ⊢
+      exact ⟨hP', h'⟩
+    have m₂ : Set.MapsTo segrePr2 (segreProd C₁ C₂ ∩ (segrePr1 ⁻¹' V₁ ∩ segrePr2 ⁻¹' V₂))
+        (C₂ ∩ V₂) := by
+      rintro _ ⟨⟨P', hP', Q', hQ', rfl⟩, -, h⟩
+      have h' : segrePr2 (segre P' Q') ∈ V₂ := h
+      rw [segrePr2_segre_of_tr (tr₁ _ hP')] at h' ⊢
+      exact ⟨hQ', h'⟩
+    exact continuous_append₂.comp_continuousOn
+      ((hk₁c.comp (contDiff_segrePr1 0).continuous.continuousOn m₁).prodMk
+        (hk₂c.comp (contDiff_segrePr2 0).continuous.continuousOn m₂))
+  · intro u hu
+    simp only
+    rw [hproj, segrePr1_segre_of_tr (hTr_projPt (hg₂X _ hu.2).1),
+      segrePr2_segre_of_tr (hTr_projPt (hg₁X _ hu.1).1), hk₁l _ hu.1, hk₂l _ hu.2,
+      append_chartL_chartR]
+  · intro u hu
+    have hF : DifferentiableAt ℝ (fun t => projPt (segreLift g₁ g₂ t)) u :=
+      DifferentiableAt.comp (g := projPt (n := a * b + a + b)) u
+        (projPt_differentiableAt_gen (segreVec_ne_zero (hg₁X _ hu.1).1 (hg₂X _ hu.2).1))
+        ((hgd u hu).restrictScalars ℝ)
+    have hF₁ : DifferentiableAt ℝ (fun t => projPt (g₁ t)) (chartL u) :=
+      DifferentiableAt.comp (g := projPt (n := a)) _ (projPt_differentiableAt_gen (hg₁X _ hu.1).1)
+        (((hg₁ _ hu.1).differentiableAt (hU₁.mem_nhds hu.1)).restrictScalars ℝ)
+    have hF₂ : DifferentiableAt ℝ (fun t => projPt (g₂ t)) (chartR u) :=
+      DifferentiableAt.comp (g := projPt (n := b)) _ (projPt_differentiableAt_gen (hg₂X _ hu.2).1)
+        (((hg₂ _ hu.2).differentiableAt (hU₂.mem_nhds hu.2)).restrictScalars ℝ)
+    have ev₁ : (fun t => segrePr1 (projPt (segreLift g₁ g₂ t))) =ᶠ[nhds u]
+        (fun t => projPt (g₁ (chartLL (d₂ := d₂) ℝ t))) := by
+      filter_upwards [hUo.mem_nhds hu] with t ht
+      rw [hproj, segrePr1_segre_of_tr (hTr_projPt (hg₂X _ ht.2).1)]; rfl
+    have ev₂ : (fun t => segrePr2 (projPt (segreLift g₁ g₂ t))) =ᶠ[nhds u]
+        (fun t => projPt (g₂ (chartRL (d₁ := d₁) ℝ t))) := by
+      filter_upwards [hUo.mem_nhds hu] with t ht
+      rw [hproj, segrePr2_segre_of_tr (hTr_projPt (hg₁X _ ht.1).1)]; rfl
+    have hP1 : DifferentiableAt ℝ (segrePr1 (a := a) (b := b)) (projPt (segreLift g₁ g₂ u)) :=
+      (contDiff_segrePr1 1).differentiable (by norm_num) _
+    have hP2 : DifferentiableAt ℝ (segrePr2 (a := a) (b := b)) (projPt (segreLift g₁ g₂ u)) :=
+      (contDiff_segrePr2 1).differentiable (by norm_num) _
+    have e₁ : fderiv ℝ (fun t => segrePr1 (projPt (segreLift g₁ g₂ t))) u =
+        fderiv ℝ (fun t => projPt (g₁ (chartLL (d₂ := d₂) ℝ t))) u := ev₁.fderiv_eq
+    have e₂ : fderiv ℝ (fun t => segrePr2 (projPt (segreLift g₁ g₂ t))) u =
+        fderiv ℝ (fun t => projPt (g₂ (chartRL (d₁ := d₁) ℝ t))) u := ev₂.fderiv_eq
+    rw [show (fun t => segrePr1 (projPt (segreLift g₁ g₂ t))) =
+        segrePr1 ∘ (fun t => projPt (segreLift g₁ g₂ t)) from rfl, fderiv_comp u hP1 hF,
+      show (fun t => projPt (g₁ (chartLL (d₂ := d₂) ℝ t))) =
+        (fun t => projPt (g₁ t)) ∘ (chartLL (d₂ := d₂) ℝ) from rfl,
+      fderiv_comp (g := fun t => projPt (g₁ t)) (f := ⇑(chartLL (d₂ := d₂) ℝ)) u
+        (hF₁ : DifferentiableAt ℝ _ (chartLL (d₂ := d₂) ℝ u)) (chartLL ℝ).differentiableAt,
+      (chartLL ℝ).fderiv] at e₁
+    rw [show (fun t => segrePr2 (projPt (segreLift g₁ g₂ t))) =
+        segrePr2 ∘ (fun t => projPt (segreLift g₁ g₂ t)) from rfl, fderiv_comp u hP2 hF,
+      show (fun t => projPt (g₂ (chartRL (d₁ := d₁) ℝ t))) =
+        (fun t => projPt (g₂ t)) ∘ (chartRL (d₁ := d₁) ℝ) from rfl,
+      fderiv_comp (g := fun t => projPt (g₂ t)) (f := ⇑(chartRL (d₁ := d₁) ℝ)) u
+        (hF₂ : DifferentiableAt ℝ _ (chartRL (d₁ := d₁) ℝ u)) (chartRL ℝ).differentiableAt,
+      (chartRL ℝ).fderiv] at e₂
+    rw [injective_iff_map_eq_zero]
+    intro v hv
+    have h₁ := congrArg (fun T : HChartSpace (d₁ + d₂) →L[ℝ] HSpace a => T v) e₁
+    have h₂ := congrArg (fun T : HChartSpace (d₁ + d₂) →L[ℝ] HSpace b => T v) e₂
+    simp only [ContinuousLinearMap.comp_apply, hv, map_zero] at h₁ h₂
+    refine eq_zero_of_chartL_chartR ?_ ?_
+    · exact hinj₁ _ hu.1 (by rw [map_zero]; exact h₁.symm)
+    · exact hinj₂ _ hu.2 (by rw [map_zero]; exact h₂.symm)
+
+end SegreSmoothProj
+
+/-! ### `E₁ × E₂` from factor homeomorphisms (combines with Agy's `torus_offDiagonal_period_eq_of_homeo`) -/
+
+section SegreHomeo
+
+variable {a b d₁ d₂ : ℕ} {C₁ : Set (HSpace a)} {C₂ : Set (HSpace b)}
+  {φ₁ : (Fin 2 → ℂ) → HSpace a} {φ₂ : (Fin 2 → ℂ) → HSpace b}
+  {ψ₁ : HSpace a → (Fin 2 → ℂ)} {ψ₂ : HSpace b → (Fin 2 → ℂ)}
+
+lemma segreProdPhi_continuousOn (hφ₁ : ContinuousOn φ₁ segreT2) (hφ₂ : ContinuousOn φ₂ segreT2) :
+    ContinuousOn (segreProdPhi φ₁ φ₂) t4_T4 :=
+  (contDiff_segre 0).continuous.comp_continuousOn
+    ((hφ₁.comp (contDiff_t4L 0).continuous.continuousOn fun _ hu => t4L_mem hu).prodMk
+      (hφ₂.comp (contDiff_t4R 0).continuous.continuousOn fun _ hu => t4R_mem hu))
+
+lemma segreProdPsi_continuousOn (htr₁ : ∀ P ∈ C₁, hTr P = 1) (htr₂ : ∀ Q ∈ C₂, hTr Q = 1)
+    (hψ₁ : ContinuousOn ψ₁ C₁) (hψ₂ : ContinuousOn ψ₂ C₂) :
+    ContinuousOn (segreProdPsi ψ₁ ψ₂) (segreProd C₁ C₂) := by
+  have m₁ : Set.MapsTo segrePr1 (segreProd C₁ C₂) C₁ := by
+    rintro _ ⟨P, hP, Q, hQ, rfl⟩
+    rw [segrePr1_segre_of_tr (htr₂ Q hQ)]; exact hP
+  have m₂ : Set.MapsTo segrePr2 (segreProd C₁ C₂) C₂ := by
+    rintro _ ⟨P, hP, Q, hQ, rfl⟩
+    rw [segrePr2_segre_of_tr (htr₁ P hP)]; exact hQ
+  exact (contDiff_t4Join 0).continuous.comp_continuousOn
+    ((hψ₁.comp (contDiff_segrePr1 0).continuous.continuousOn m₁).prodMk
+      (hψ₂.comp (contDiff_segrePr2 0).continuous.continuousOn m₂))
+
+/-- `E₁ × E₂` from homeomorphisms `T² ≅ Eᵢ` of smooth projective curves (or any smooth projective
+`Cᵢ`): six smooth 2-cycles on the Segre product, each homologous to a product torus image, span the
+periods of every smooth 2-cycle against every `OffDiagonalTest` form. No smoothness of `φᵢ`, `ψᵢ`. -/
+theorem segreProd_offDiagonal_period_eq_of_homeo
+    (h₁ : SmoothProj a d₁ C₁) (h₂ : SmoothProj b d₂ C₂)
+    (hφ₁ : ContinuousOn φ₁ segreT2) (hφ₂ : ContinuousOn φ₂ segreT2)
+    (hψ₁ : ContinuousOn ψ₁ C₁) (hψ₂ : ContinuousOn ψ₂ C₂)
+    (hm₁ : Set.MapsTo φ₁ segreT2 C₁) (hm₂ : Set.MapsTo φ₂ segreT2 C₂)
+    (hn₁ : Set.MapsTo ψ₁ C₁ segreT2) (hn₂ : Set.MapsTo ψ₂ C₂ segreT2)
+    (hφψ₁ : ∀ P ∈ C₁, φ₁ (ψ₁ P) = P) (hφψ₂ : ∀ Q ∈ C₂, φ₂ (ψ₂ Q) = Q) :
+    ∃ C : Fin 4 → Fin 4 → Chain (2 * 1) (HSpace (a * b + a + b)),
+      (∀ i j, ChainIn (segreProd C₁ C₂) (C i j) ∧ IsSmoothChain (C i j) ∧
+        boundary 1 (C i j) = 0 ∧
+        ∃ H : Chain 3 (HSpace (a * b + a + b)), ChainIn (segreProd C₁ C₂) H ∧
+          boundary 2 H = pushChainOn t4_T4 (segreProdPhi φ₁ φ₂)
+            (segreProdPhi_continuousOn hφ₁ hφ₂) (t4_torusCycle i j) - C i j) ∧
+      ∀ {c : Chain (2 * 1) (HSpace (a * b + a + b))}, ChainIn (segreProd C₁ C₂) c →
+        IsSmoothChain c → boundary 1 c = 0 →
+        ∃ q : Fin 4 → Fin 4 → ℚ, ∀ ω : AmbientForm (HSpace (a * b + a + b)) (2 * 1),
+          OffDiagonalTest (segreProd C₁ C₂) (d₁ + d₂) 1 ω →
+            period ω c = ∑ i : Fin 4, ∑ j : Fin 4,
+              if i < j then (q i j : ℂ) * period ω (C i j) else 0 := by
+  have htr₁ : ∀ P ∈ C₁, hTr P = 1 := fun _ h => hTr_of_projAlg h₁.1 h
+  have htr₂ : ∀ Q ∈ C₂, hTr Q = 1 := fun _ h => hTr_of_projAlg h₂.1 h
+  obtain ⟨hA, hB, hC⟩ := segreProd_maps hm₁ hm₂ hn₁ hn₂ hφψ₁ hφψ₂ htr₁ htr₂
+  exact torus_offDiagonal_period_eq_of_homeo (segreProd_smoothProj h₁ h₂)
+    (segreProdPhi_continuousOn hφ₁ hφ₂) hA (segreProdPsi_continuousOn htr₁ htr₂ hψ₁ hψ₂)
+    (fun S hS => hB S hS) hC
+
+end SegreHomeo
+
+
+/-! ## The Gaussian cubic `y² z = x³ - x z²` is smooth projective (Claude)
+
+`cmE` is the same set as `gaussE` in `gaussian_e_homeo_section.lean` (identical definition; restated here
+because that file is not yet in the stack). `cmE_smoothProj_of_isConnected`: `ProjAlg` plus a holomorphic
+chart at every point (affine points with `y ≠ 0`: `y` a local square-root branch of `x³ - x`; the three
+points with `y = 0`: `x` a local inverse of `x³ - x` in `y²`; the point at infinity: in the chart `y = 1`,
+`z = 2x³ / (1 + √(1 + 4x⁴))`). Connectedness is a separate, purely topological input
+(`cmE_isConnected_of_surj`: any continuous surjection from the 2-torus, e.g. Agy's A2a homeomorphism). -/
+
+section CMCurve
+
+open MvPolynomial
+
+/-- The Gaussian (CM by `ℤ[i]`) elliptic curve `y² z = x³ - x z²` in `CP²`. -/
+def cmE : Set (HSpace 2) :=
+  { P | ∃ z : Fin 3 → ℂ, z ≠ 0 ∧ projPt z = P ∧ (z 1) ^ 2 * z 2 = (z 0) ^ 3 - z 0 * (z 2) ^ 2 }
+
+/-- Its defining cubic form. -/
+noncomputable def cmPoly : MvPolynomial (Fin 3) ℂ :=
+  X 1 ^ 2 * X 2 - (X 0 ^ 3 - X 0 * X 2 ^ 2)
+
+lemma cmE_projAlg : ProjAlg 2 cmE := by
+  refine ⟨{cmPoly}, ?_, ?_⟩
+  · rintro f rfl
+    refine ⟨3, ?_⟩
+    unfold cmPoly
+    refine (((isHomogeneous_X_pow 1 2).mul (isHomogeneous_X ℂ 2))).sub
+      ((isHomogeneous_X_pow 0 3).sub ((isHomogeneous_X ℂ 0).mul (isHomogeneous_X_pow 2 2)))
+  · intro P
+    constructor
+    · rintro ⟨z, hz, hP, he⟩
+      refine ⟨z, hz, hP, ?_⟩
+      rintro f rfl
+      simp only [cmPoly, map_sub, map_mul, map_pow, eval_X]
+      rw [he]; ring
+    · rintro ⟨z, hz, hP, he⟩
+      refine ⟨z, hz, hP, ?_⟩
+      have := he cmPoly rfl
+      simp only [cmPoly, map_sub, map_mul, map_pow, eval_X] at this
+      exact sub_eq_zero.1 this
+
+/-- Local holomorphic inverse of a `C¹` entire function at a point of nonzero derivative, with the
+source inside a prescribed open neighbourhood. -/
+lemma cm_localInv {f f' : ℂ → ℂ} (hf : ∀ x, HasStrictDerivAt f (f' x) x) (hc : Continuous f')
+    {a : ℂ} (ha : f' a ≠ 0) {O : Set ℂ} (hO : IsOpen O) (haO : a ∈ O) :
+    ∃ (S T : Set ℂ) (σ : ℂ → ℂ), IsOpen S ∧ IsOpen T ∧ a ∈ S ∧ S ⊆ O ∧
+      (∀ x ∈ S, f x ∈ T ∧ σ (f x) = x) ∧ (∀ w ∈ T, σ w ∈ S ∧ f (σ w) = w) ∧
+      DifferentiableOn ℂ σ T := by
+  let PH := ((hf a).hasStrictFDerivAt_equiv ha).toOpenPartialHomeomorph f
+  have hcoe : (PH : ℂ → ℂ) = f := rfl
+  let S := PH.source ∩ (O ∩ {x | f' x ≠ 0})
+  have hS : IsOpen S := PH.open_source.inter (hO.inter (isOpen_ne_fun hc continuous_const))
+  refine ⟨S, PH.target ∩ PH.symm ⁻¹' S, PH.symm, hS, PH.isOpen_inter_preimage_symm hS,
+    ⟨((hf a).hasStrictFDerivAt_equiv ha).mem_toOpenPartialHomeomorph_source, haO, ha⟩,
+    fun x hx => hx.2.1, ?_, ?_, ?_⟩
+  · intro x hx
+    have hx' : PH.symm (PH x) = x := PH.left_inv hx.1
+    refine ⟨⟨PH.map_source hx.1, ?_⟩, ?_⟩
+    · show PH.symm (PH x) ∈ S
+      rw [hx']; exact hx
+    · rw [← hcoe]; exact hx'
+  · intro w hw
+    exact ⟨hw.2, by rw [← hcoe]; exact PH.right_inv hw.1⟩
+  · intro w hw
+    have h := PH.hasDerivAt_symm hw.1 hw.2.2.2 (by rw [hcoe]; exact (hf _).hasDerivAt)
+    exact h.differentiableAt.differentiableWithinAt
+
+/-- A one-variable holomorphic parametrisation with an ambient differentiable left inverse gives a
+`SmoothProj` chart (dimension one) at every point of its image. -/
+lemma cm_chart_of {n : ℕ} {X : Set (HSpace n)} {x : HSpace n} {U : Set ℂ} {V W : Set (HSpace n)}
+    {g : ℂ → Fin (n + 1) → ℂ} {h : HSpace n → ℂ}
+    (hU : IsOpen U) (hg : DifferentiableOn ℂ g U) (hgX : ∀ u ∈ U, g u ≠ 0 ∧ projPt (g u) ∈ X)
+    (hV : IsOpen V) (hx : x ∈ V) (himg : (fun u => projPt (g u)) '' U = X ∩ V)
+    (hVW : V ⊆ W) (hh : ∀ P ∈ W, DifferentiableAt ℝ h P)
+    (hleft : ∀ u ∈ U, h (projPt (g u)) = u) :
+    ∃ (U' : Set (HChartSpace 1)) (V' : Set (HSpace n)) (g' : HChartSpace 1 → (Fin (n + 1) → ℂ))
+      (h' : HSpace n → HChartSpace 1),
+      HolLiftInto X U' g' ∧ IsOpen V' ∧ x ∈ V' ∧
+      (fun u => projPt (g' u)) '' U' = X ∩ V' ∧
+      ContinuousOn h' (X ∩ V') ∧ (∀ u ∈ U', h' (projPt (g' u)) = u) ∧
+      ∀ u ∈ U', Function.Injective (fderiv ℝ (fun t => projPt (g' t)) u) := by
+  let e : HChartSpace 1 →L[ℂ] ℂ := ContinuousLinearMap.proj 0
+  have he : ∀ v : HChartSpace 1, e v = v 0 := fun _ => rfl
+  have hconst : ∀ v : HChartSpace 1, (fun _ : Fin 1 => v 0) = v := fun v => by
+    funext i; fin_cases i; rfl
+  have hU' : IsOpen ((fun v : HChartSpace 1 => v 0) ⁻¹' U) := hU.preimage e.continuous
+  refine ⟨(fun v : HChartSpace 1 => v 0) ⁻¹' U, V, fun v => g (v 0), fun P _ => h P,
+    ⟨hU', ?_, fun v hv => hgX _ hv⟩, hV, hx, ?_, ?_, ?_, ?_⟩
+  · intro v hv
+    exact ((hg _ hv).differentiableAt (hU.mem_nhds hv)).comp v e.differentiableAt
+      |>.differentiableWithinAt
+  · rw [← himg]
+    ext P
+    constructor
+    · rintro ⟨v, hv, rfl⟩; exact ⟨v 0, hv, rfl⟩
+    · rintro ⟨c, hc, rfl⟩; exact ⟨fun _ => c, hc, rfl⟩
+  · refine continuousOn_pi.2 fun _ => fun P hP => ?_
+    exact (hh P (hVW hP.2)).continuousAt.continuousWithinAt
+  · intro v hv
+    simp only [hleft _ hv]
+    exact hconst v
+  · intro v hv
+    have hgv := hgX _ hv
+    have hF : DifferentiableAt ℝ (fun t : HChartSpace 1 => projPt (g (t 0))) v :=
+      DifferentiableAt.comp (g := projPt (n := n)) v (projPt_differentiableAt_gen hgv.1)
+        ((((hg _ hv).differentiableAt (hU.mem_nhds hv)).comp v e.differentiableAt).restrictScalars ℝ)
+    have hPV : projPt (g (v 0)) ∈ V := by
+      have : projPt (g (v 0)) ∈ X ∩ V := himg ▸ ⟨v 0, hv, rfl⟩
+      exact this.2
+    have hH : DifferentiableAt ℝ (fun P : HSpace n => fun _ : Fin 1 => h P) (projPt (g (v 0))) :=
+      differentiableAt_pi.2 fun _ => hh _ (hVW hPV)
+    have hcomp := hH.hasFDerivAt.comp v hF.hasFDerivAt
+    have hid : HasFDerivAt (fun t : HChartSpace 1 => (fun _ : Fin 1 => h (projPt (g (t 0)))))
+        (ContinuousLinearMap.id ℝ (HChartSpace 1)) v := by
+      refine (hasFDerivAt_id v).congr_of_eventuallyEq ?_
+      filter_upwards [hU'.mem_nhds hv] with t ht
+      simp only [hleft _ ht]
+      exact hconst t
+    have huniq := hcomp.unique hid
+    intro a b hab
+    have := congrArg (fun L : HChartSpace 1 →L[ℝ] HChartSpace 1 => L a) huniq
+    have h2 := congrArg (fun L : HChartSpace 1 →L[ℝ] HChartSpace 1 => L b) huniq
+    simp only [ContinuousLinearMap.comp_apply, ContinuousLinearMap.id_apply] at this h2
+    rw [← this, ← h2, hab]
+
+lemma cm_projPt_kk {n : ℕ} (z : Fin (n + 1) → ℂ) (k : Fin (n + 1)) (hz : z ≠ 0) :
+    projPt z (k, k) ≠ 0 ↔ z k ≠ 0 := by
+  have hN := normSum_ne_zero hz
+  simp only [projPt, ne_eq, div_eq_zero_iff, hN, or_false, mul_eq_zero, star_eq_zero, or_self]
+
+lemma cm_projPt_ratio {n : ℕ} (z : Fin (n + 1) → ℂ) {k : Fin (n + 1)} (hk : z k ≠ 0)
+    (i : Fin (n + 1)) : projPt z (i, k) / projPt z (k, k) = z i / z k := by
+  have hz : z ≠ 0 := fun h => hk (by rw [h]; rfl)
+  have hN := normSum_ne_zero hz
+  have hs : star (z k) ≠ 0 := star_ne_zero.2 hk
+  simp only [projPt]
+  field_simp
+
+lemma cm_projPt_normalize {n : ℕ} (z : Fin (n + 1) → ℂ) {k : Fin (n + 1)} (hk : z k ≠ 0) :
+    projPt z = projPt (fun i => z i / z k) := by
+  rw [show (fun i => z i / z k) = (z k)⁻¹ • z from by
+    funext i; simp [div_eq_inv_mul], ret_projPt_smul (inv_ne_zero hk)]
+
+lemma cm_ratio_differentiableAt {n : ℕ} (i k : Fin (n + 1)) {P : HSpace n} (hP : P (k, k) ≠ 0) :
+    DifferentiableAt ℝ (fun Q : HSpace n => Q (i, k) / Q (k, k)) P := by
+  have h1 : DifferentiableAt ℝ (fun Q : HSpace n => Q (i, k)) P := differentiableAt_apply _ _
+  have h2 : DifferentiableAt ℝ (fun Q : HSpace n => Q (k, k)) P := differentiableAt_apply _ _
+  simp only [div_eq_mul_inv]
+  exact h1.mul (h2.inv hP)
+
+lemma cm_isOpen_kk {n : ℕ} (k : Fin (n + 1)) : IsOpen {P : HSpace n | P (k, k) ≠ 0} :=
+  isOpen_ne_fun (continuous_apply _) continuous_const
+
+lemma cm_ratio_continuousOn {n : ℕ} (i k : Fin (n + 1)) :
+    ContinuousOn (fun Q : HSpace n => Q (i, k) / Q (k, k)) {P : HSpace n | P (k, k) ≠ 0} :=
+  fun _ hP => (cm_ratio_differentiableAt i k hP).continuousAt.continuousWithinAt
+
+/-- The chart clause of `SmoothProj` (dimension one) at a point. -/
+def HasChart1 {n : ℕ} (X : Set (HSpace n)) (x : HSpace n) : Prop :=
+  ∃ (U : Set (HChartSpace 1)) (V : Set (HSpace n)) (g : HChartSpace 1 → (Fin (n + 1) → ℂ))
+    (h : HSpace n → HChartSpace 1),
+    HolLiftInto X U g ∧ IsOpen V ∧ x ∈ V ∧ (fun u => projPt (g u)) '' U = X ∩ V ∧
+    ContinuousOn h (X ∩ V) ∧ (∀ u ∈ U, h (projPt (g u)) = u) ∧
+    ∀ u ∈ U, Function.Injective (fderiv ℝ (fun t => projPt (g t)) u)
+
+lemma cm_vec_ne_zero_2 (a b : ℂ) : (![a, b, 1] : Fin 3 → ℂ) ≠ 0 := fun h => by
+  have := congrFun h 2; simp at this
+
+lemma cm_vec_ne_zero_1 (a c : ℂ) : (![a, 1, c] : Fin 3 → ℂ) ≠ 0 := fun h => by
+  have := congrFun h 1; simp at this
+
+lemma cm_ratio_affine (a b : ℂ) :
+    projPt (![a, b, 1] : Fin 3 → ℂ) (0, 2) / projPt (![a, b, 1] : Fin 3 → ℂ) (2, 2) = a ∧
+    projPt (![a, b, 1] : Fin 3 → ℂ) (1, 2) / projPt (![a, b, 1] : Fin 3 → ℂ) (2, 2) = b ∧
+    projPt (![a, b, 1] : Fin 3 → ℂ) (2, 2) ≠ 0 := by
+  have hk : (![a, b, 1] : Fin 3 → ℂ) 2 ≠ 0 := by simp
+  refine ⟨?_, ?_, (cm_projPt_kk _ 2 (cm_vec_ne_zero_2 a b)).2 hk⟩
+  · rw [cm_projPt_ratio _ hk]; simp
+  · rw [cm_projPt_ratio _ hk]; simp
+
+lemma cm_ratio_inf (a c : ℂ) :
+    projPt (![a, 1, c] : Fin 3 → ℂ) (0, 1) / projPt (![a, 1, c] : Fin 3 → ℂ) (1, 1) = a ∧
+    projPt (![a, 1, c] : Fin 3 → ℂ) (2, 1) / projPt (![a, 1, c] : Fin 3 → ℂ) (1, 1) = c ∧
+    projPt (![a, 1, c] : Fin 3 → ℂ) (1, 1) ≠ 0 := by
+  have hk : (![a, 1, c] : Fin 3 → ℂ) 1 ≠ 0 := by simp
+  refine ⟨?_, ?_, (cm_projPt_kk _ 1 (cm_vec_ne_zero_1 a c)).2 hk⟩
+  · rw [cm_projPt_ratio _ hk]; simp
+  · rw [cm_projPt_ratio _ hk]; simp
+
+lemma cm_mem_affine {a b : ℂ} (h : b ^ 2 = a ^ 3 - a) : projPt (![a, b, 1] : Fin 3 → ℂ) ∈ cmE :=
+  ⟨_, cm_vec_ne_zero_2 a b, rfl, by simp [h]⟩
+
+lemma cm_mem_inf {a c : ℂ} (h : c = a ^ 3 - a * c ^ 2) : projPt (![a, 1, c] : Fin 3 → ℂ) ∈ cmE :=
+  ⟨_, cm_vec_ne_zero_1 a c, rfl, by
+    simp only [Matrix.cons_val, one_pow, one_mul]
+    linear_combination h⟩
+
+lemma cm_affine_of_mem {P : HSpace 2} (hP : P ∈ cmE) (h2 : P (2, 2) ≠ 0) :
+    ∃ a b : ℂ, b ^ 2 = a ^ 3 - a ∧ P = projPt (![a, b, 1] : Fin 3 → ℂ) := by
+  obtain ⟨z, hz, rfl, he⟩ := hP
+  have hk : z 2 ≠ 0 := (cm_projPt_kk z 2 hz).1 h2
+  refine ⟨z 0 / z 2, z 1 / z 2, ?_, ?_⟩
+  · have h0 : z 0 = z 0 / z 2 * z 2 := by field_simp
+    have h1 : z 1 = z 1 / z 2 * z 2 := by field_simp
+    rw [h0, h1] at he
+    have h3 : (z 2) ^ 3 * ((z 1 / z 2) ^ 2 - ((z 0 / z 2) ^ 3 - z 0 / z 2)) = 0 := by
+      linear_combination he
+    exact sub_eq_zero.1 ((mul_eq_zero.1 h3).resolve_left (pow_ne_zero 3 hk))
+  · rw [cm_projPt_normalize z hk]
+    congr 1
+    funext i
+    fin_cases i <;> simp [hk]
+
+lemma cm_inf_of_mem {P : HSpace 2} (hP : P ∈ cmE) (h1 : P (1, 1) ≠ 0) :
+    ∃ a c : ℂ, c = a ^ 3 - a * c ^ 2 ∧ P = projPt (![a, 1, c] : Fin 3 → ℂ) := by
+  obtain ⟨z, hz, rfl, he⟩ := hP
+  have hk : z 1 ≠ 0 := (cm_projPt_kk z 1 hz).1 h1
+  refine ⟨z 0 / z 1, z 2 / z 1, ?_, ?_⟩
+  · have h0 : z 0 = z 0 / z 1 * z 1 := by field_simp
+    have h2 : z 2 = z 2 / z 1 * z 1 := by field_simp
+    rw [h0, h2] at he
+    have h3 : (z 1) ^ 3 * (z 2 / z 1 - ((z 0 / z 1) ^ 3 - z 0 / z 1 * (z 2 / z 1) ^ 2)) = 0 := by
+      linear_combination he
+    exact sub_eq_zero.1 ((mul_eq_zero.1 h3).resolve_left (pow_ne_zero 3 hk))
+  · rw [cm_projPt_normalize z hk]
+    congr 1
+    funext i
+    fin_cases i <;> simp [hk]
+
+lemma cm_sq_strict (s : ℂ) : HasStrictDerivAt (fun t : ℂ => t ^ 2) (2 * s) s := by
+  simpa using hasStrictDerivAt_pow 2 s
+
+lemma cm_cubic_strict (s : ℂ) : HasStrictDerivAt (fun t : ℂ => t ^ 3 - t) (3 * s ^ 2 - 1) s := by
+  have h := (hasStrictDerivAt_pow 3 s).sub (hasStrictDerivAt_id s)
+  simp only [Nat.cast_ofNat, Nat.add_one_sub_one] at h
+  exact h
+
+lemma cm_vec_diffOn {U : Set ℂ} {f₀ f₁ f₂ : ℂ → ℂ} (h₀ : DifferentiableOn ℂ f₀ U)
+    (h₁ : DifferentiableOn ℂ f₁ U) (h₂ : DifferentiableOn ℂ f₂ U) :
+    DifferentiableOn ℂ (fun u => (![f₀ u, f₁ u, f₂ u] : Fin 3 → ℂ)) U := by
+  refine differentiableOn_pi.2 fun i => ?_
+  fin_cases i
+  · exact h₀
+  · exact h₁
+  · exact h₂
+
+/-- Chart at an affine point with `y ≠ 0`: parameter `x`, `y` a local square-root branch. -/
+lemma cmE_chart_A {x₀ y₀ : ℂ} (he : y₀ ^ 2 = x₀ ^ 3 - x₀) (hy : y₀ ≠ 0) :
+    HasChart1 cmE (projPt (![x₀, y₀, 1] : Fin 3 → ℂ)) := by
+  obtain ⟨S, T, σ, hS, hT, hyS, -, hfS, hσT, hσd⟩ := cm_localInv cm_sq_strict
+    (by fun_prop) (a := y₀) (mul_ne_zero two_ne_zero hy) isOpen_univ (Set.mem_univ _)
+  let p : ℂ → ℂ := fun t => t ^ 3 - t
+  have hpc : Continuous p := by fun_prop
+  have hpd : Differentiable ℂ p := fun t => (cm_cubic_strict t).hasDerivAt.differentiableAt
+  let U := p ⁻¹' T
+  have hU : IsOpen U := hT.preimage hpc
+  let W : Set (HSpace 2) := {P | P (2, 2) ≠ 0}
+  let r₀ : HSpace 2 → ℂ := fun Q => Q (0, 2) / Q (2, 2)
+  let r₁ : HSpace 2 → ℂ := fun Q => Q (1, 2) / Q (2, 2)
+  let V : Set (HSpace 2) := (W ∩ r₁ ⁻¹' S) ∩ r₀ ⁻¹' U
+  have hWS : IsOpen (W ∩ r₁ ⁻¹' S) := (cm_ratio_continuousOn 1 2).isOpen_inter_preimage (cm_isOpen_kk 2) hS
+  have hV : IsOpen V := ((cm_ratio_continuousOn 0 2).mono Set.inter_subset_left).isOpen_inter_preimage hWS hU
+  have hσp : ∀ u ∈ U, σ (p u) ^ 2 = u ^ 3 - u := fun u hu => (hσT _ hu).2
+  refine cm_chart_of (U := U) (V := V) (W := W) (g := fun u => ![u, σ (p u), 1]) (h := r₀)
+    hU (cm_vec_diffOn differentiableOn_id (hσd.comp hpd.differentiableOn fun _ h => h)
+      (differentiableOn_const _))
+    (fun u hu => ⟨cm_vec_ne_zero_2 _ _, cm_mem_affine (hσp u hu)⟩) hV ?_ ?_
+    (fun P hP => hP.1.1) (fun P hP => cm_ratio_differentiableAt 0 2 hP) ?_
+  · obtain ⟨h0, h1, h2⟩ := cm_ratio_affine x₀ y₀
+    refine ⟨⟨h2, ?_⟩, ?_⟩
+    · show r₁ _ ∈ S; simp only [r₁]; rw [h1]; exact hyS
+    · show r₀ _ ∈ U; simp only [r₀]; rw [h0]
+      show p x₀ ∈ T
+      have : p x₀ = y₀ ^ 2 := he.symm
+      rw [this]; exact (hfS y₀ hyS).1
+  · ext P
+    constructor
+    · rintro ⟨u, hu, rfl⟩
+      obtain ⟨h0, h1, h2⟩ := cm_ratio_affine u (σ (p u))
+      refine ⟨cm_mem_affine (hσp u hu), ⟨h2, ?_⟩, ?_⟩
+      · show r₁ _ ∈ S; simp only [r₁]; rw [h1]; exact (hσT _ hu).1
+      · show r₀ _ ∈ U; simp only [r₀]; rw [h0]; exact hu
+    · rintro ⟨hP, ⟨hW, h1⟩, h0⟩
+      obtain ⟨a, b, hab, rfl⟩ := cm_affine_of_mem hP hW
+      obtain ⟨e0, e1, -⟩ := cm_ratio_affine a b
+      have hb : b ∈ S := by have := h1; simp only [Set.mem_preimage, r₁] at this; rwa [e1] at this
+      have ha : a ∈ U := by have := h0; simp only [Set.mem_preimage, r₀] at this; rwa [e0] at this
+      have hσ : σ (p a) = b := by
+        have : p a = b ^ 2 := hab.symm
+        rw [this]; exact (hfS b hb).2
+      exact ⟨a, ha, by simp only [hσ]⟩
+  · intro u _
+    exact (cm_ratio_affine u (σ (p u))).1
+
+/-- Chart at an affine point with `3x² - 1 ≠ 0` (in particular the three points with `y = 0`):
+parameter `y`, `x` a local inverse of `x³ - x` evaluated at `y²`. -/
+lemma cmE_chart_B {x₀ y₀ : ℂ} (he : y₀ ^ 2 = x₀ ^ 3 - x₀) (hx : 3 * x₀ ^ 2 - 1 ≠ 0) :
+    HasChart1 cmE (projPt (![x₀, y₀, 1] : Fin 3 → ℂ)) := by
+  obtain ⟨S, T, τ, hS, hT, hxS, -, hfS, hτT, hτd⟩ := cm_localInv cm_cubic_strict
+    (by fun_prop) (a := x₀) hx isOpen_univ (Set.mem_univ _)
+  let q : ℂ → ℂ := fun t => t ^ 2
+  have hqc : Continuous q := by fun_prop
+  have hqd : Differentiable ℂ q := fun t => (cm_sq_strict t).hasDerivAt.differentiableAt
+  let U := q ⁻¹' T
+  have hU : IsOpen U := hT.preimage hqc
+  let W : Set (HSpace 2) := {P | P (2, 2) ≠ 0}
+  let r₀ : HSpace 2 → ℂ := fun Q => Q (0, 2) / Q (2, 2)
+  let r₁ : HSpace 2 → ℂ := fun Q => Q (1, 2) / Q (2, 2)
+  let V : Set (HSpace 2) := (W ∩ r₀ ⁻¹' S) ∩ r₁ ⁻¹' U
+  have hWS : IsOpen (W ∩ r₀ ⁻¹' S) := (cm_ratio_continuousOn 0 2).isOpen_inter_preimage (cm_isOpen_kk 2) hS
+  have hV : IsOpen V := ((cm_ratio_continuousOn 1 2).mono Set.inter_subset_left).isOpen_inter_preimage hWS hU
+  have hτq : ∀ u ∈ U, u ^ 2 = τ (q u) ^ 3 - τ (q u) := fun u hu => (hτT _ hu).2.symm
+  refine cm_chart_of (U := U) (V := V) (W := W) (g := fun u => ![τ (q u), u, 1]) (h := r₁)
+    hU (cm_vec_diffOn (hτd.comp hqd.differentiableOn fun _ h => h) differentiableOn_id
+      (differentiableOn_const _))
+    (fun u hu => ⟨cm_vec_ne_zero_2 _ _, cm_mem_affine (hτq u hu)⟩) hV ?_ ?_
+    (fun P hP => hP.1.1) (fun P hP => cm_ratio_differentiableAt 1 2 hP) ?_
+  · obtain ⟨h0, h1, h2⟩ := cm_ratio_affine x₀ y₀
+    refine ⟨⟨h2, ?_⟩, ?_⟩
+    · show r₀ _ ∈ S; simp only [r₀]; rw [h0]; exact hxS
+    · show r₁ _ ∈ U; simp only [r₁]; rw [h1]
+      show q y₀ ∈ T
+      have : q y₀ = x₀ ^ 3 - x₀ := he
+      rw [this]; exact (hfS x₀ hxS).1
+  · ext P
+    constructor
+    · rintro ⟨u, hu, rfl⟩
+      obtain ⟨h0, h1, h2⟩ := cm_ratio_affine (τ (q u)) u
+      refine ⟨cm_mem_affine (hτq u hu), ⟨h2, ?_⟩, ?_⟩
+      · show r₀ _ ∈ S; simp only [r₀]; rw [h0]; exact (hτT _ hu).1
+      · show r₁ _ ∈ U; simp only [r₁]; rw [h1]; exact hu
+    · rintro ⟨hP, ⟨hW, h0⟩, h1⟩
+      obtain ⟨a, b, hab, rfl⟩ := cm_affine_of_mem hP hW
+      obtain ⟨e0, e1, -⟩ := cm_ratio_affine a b
+      have ha : a ∈ S := by have := h0; simp only [Set.mem_preimage, r₀] at this; rwa [e0] at this
+      have hb : b ∈ U := by have := h1; simp only [Set.mem_preimage, r₁] at this; rwa [e1] at this
+      have hτ : τ (q b) = a := by
+        have : q b = a ^ 3 - a := hab
+        rw [this]; exact (hfS a ha).2
+      exact ⟨b, hb, by simp only [hτ]⟩
+  · intro u _
+    exact (cm_ratio_affine (τ (q u)) u).2.1
+
+/-- Chart at the point at infinity `[0 : 1 : 0]`: in the chart `y = 1`, parameter `x`,
+`z = 2x³ / (1 + s)` with `s` the square-root branch of `1 + 4x⁴` near `1` (so `s = 2xz + 1`). -/
+lemma cmE_chart_C : HasChart1 cmE (projPt (![0, 1, 0] : Fin 3 → ℂ)) := by
+  obtain ⟨S, T, σ, hS, hT, h1S, hSO, hfS, hσT, hσd⟩ := cm_localInv cm_sq_strict
+    (by fun_prop) (a := 1) (by norm_num) (isOpen_lt continuous_const Complex.continuous_re)
+    (show (0 : ℝ) < (1 : ℂ).re by simp)
+  have hσne : ∀ w ∈ T, 1 + σ w ≠ 0 := fun w hw h => by
+    have hre : 0 < (σ w).re := hSO (hσT w hw).1
+    have : (1 + σ w).re = 0 := by rw [h]; simp
+    rw [Complex.add_re, Complex.one_re] at this
+    linarith
+  let m : ℂ → ℂ := fun t => 1 + 4 * t ^ 4
+  have hmc : Continuous m := by fun_prop
+  have hmd : Differentiable ℂ m := by fun_prop
+  let U := m ⁻¹' T
+  have hU : IsOpen U := hT.preimage hmc
+  let c : ℂ → ℂ := fun t => 2 * t ^ 3 / (1 + σ (m t))
+  have hc : ∀ u ∈ U, c u = u ^ 3 - u * c u ^ 2 := by
+    intro u hu
+    have hs : σ (m u) ^ 2 = 1 + 4 * u ^ 4 := (hσT _ hu).2
+    have hn := hσne _ hu
+    simp only [c]
+    field_simp
+    linear_combination (-(u ^ 3)) * hs
+  have hcd : DifferentiableOn ℂ c U := by
+    refine DifferentiableOn.div (by fun_prop) ((differentiableOn_const _).add
+      (hσd.comp hmd.differentiableOn fun _ h => h)) fun u hu => hσne _ hu
+  let W : Set (HSpace 2) := {P | P (1, 1) ≠ 0}
+  let r₀ : HSpace 2 → ℂ := fun Q => Q (0, 1) / Q (1, 1)
+  let r₂ : HSpace 2 → ℂ := fun Q => Q (2, 1) / Q (1, 1)
+  let k : HSpace 2 → ℂ := fun Q => 2 * r₀ Q * r₂ Q + 1
+  have hkc : ContinuousOn k W := by
+    have h0 := cm_ratio_continuousOn (n := 2) 0 1
+    have h2 := cm_ratio_continuousOn (n := 2) 2 1
+    exact ((continuousOn_const.mul h0).mul h2).add continuousOn_const
+  let V : Set (HSpace 2) := (W ∩ r₀ ⁻¹' U) ∩ k ⁻¹' S
+  have hWU : IsOpen (W ∩ r₀ ⁻¹' U) :=
+    (cm_ratio_continuousOn 0 1).isOpen_inter_preimage (cm_isOpen_kk 1) hU
+  have hV : IsOpen V := (hkc.mono Set.inter_subset_left).isOpen_inter_preimage hWU hS
+  have hkS : ∀ u ∈ U, 2 * u * c u + 1 = σ (m u) := by
+    intro u hu
+    have hs : σ (m u) ^ 2 = 1 + 4 * u ^ 4 := (hσT _ hu).2
+    have hn := hσne _ hu
+    simp only [c]
+    field_simp
+    linear_combination (-1) * hs
+  refine cm_chart_of (U := U) (V := V) (W := W) (g := fun u => ![u, 1, c u]) (h := r₀)
+    hU (cm_vec_diffOn differentiableOn_id (differentiableOn_const _) hcd)
+    (fun u hu => ⟨cm_vec_ne_zero_1 _ _, cm_mem_inf (hc u hu)⟩) hV ?_ ?_
+    (fun P hP => hP.1.1) (fun P hP => cm_ratio_differentiableAt 0 1 hP) ?_
+  · obtain ⟨h0, h2, h1⟩ := cm_ratio_inf 0 0
+    refine ⟨⟨h1, ?_⟩, ?_⟩
+    · show r₀ _ ∈ U; simp only [r₀]; rw [h0]
+      show m 0 ∈ T
+      have : m 0 = 1 ^ 2 := by simp [m]
+      rw [this]; exact (hfS 1 h1S).1
+    · show k _ ∈ S; simp only [k, r₀, r₂]; rw [h0, h2]; simpa using h1S
+  · ext P
+    constructor
+    · rintro ⟨u, hu, rfl⟩
+      obtain ⟨h0, h2, h1⟩ := cm_ratio_inf u (c u)
+      refine ⟨cm_mem_inf (hc u hu), ⟨h1, ?_⟩, ?_⟩
+      · show r₀ _ ∈ U; simp only [r₀]; rw [h0]; exact hu
+      · show k _ ∈ S; simp only [k, r₀, r₂]; rw [h0, h2, hkS u hu]; exact (hσT _ hu).1
+    · rintro ⟨hP, ⟨hW, h0⟩, hk⟩
+      obtain ⟨a, z, haz, rfl⟩ := cm_inf_of_mem hP hW
+      obtain ⟨e0, e2, -⟩ := cm_ratio_inf a z
+      have ha : a ∈ U := by have := h0; simp only [Set.mem_preimage, r₀] at this; rwa [e0] at this
+      have hs : 2 * a * z + 1 ∈ S := by
+        have := hk; simp only [Set.mem_preimage, k, r₀, r₂] at this; rwa [e0, e2] at this
+      have hsq : (2 * a * z + 1) ^ 2 = m a := by simp only [m]; linear_combination 4 * a * haz
+      have hσ : σ (m a) = 2 * a * z + 1 := by rw [← hsq]; exact (hfS _ hs).2
+      have hcz : c a = z := by
+        have hn : 1 + σ (m a) ≠ 0 := hσne _ ha
+        simp only [c]
+        rw [div_eq_iff hn, hσ]
+        linear_combination (-2) * haz
+      exact ⟨a, ha, by simp only [hcz]⟩
+  · intro u _
+    exact (cm_ratio_inf u (c u)).1
+
+/-- Every point of `cmE` has a chart. -/
+theorem cmE_hasChart {P : HSpace 2} (hP : P ∈ cmE) : HasChart1 cmE P := by
+  by_cases h2 : P (2, 2) = 0
+  · obtain ⟨z, hz, rfl, he⟩ := hP
+    have hz2 : z 2 = 0 := by
+      by_contra h; exact ((cm_projPt_kk z 2 hz).2 h) h2
+    have hz0 : z 0 = 0 := by
+      rw [hz2] at he
+      have : z 0 ^ 3 = 0 := by linear_combination -he
+      exact pow_eq_zero_iff (by norm_num) |>.1 this
+    have hz1 : z 1 ≠ 0 := by
+      intro h1; apply hz; funext i; fin_cases i
+      · exact hz0
+      · exact h1
+      · exact hz2
+    have : projPt z = projPt (![0, 1, 0] : Fin 3 → ℂ) := by
+      rw [cm_projPt_normalize z hz1]
+      congr 1
+      funext i
+      fin_cases i <;> simp [hz0, hz2, hz1]
+    rw [this]
+    exact cmE_chart_C
+  · obtain ⟨a, b, hab, rfl⟩ := cm_affine_of_mem hP h2
+    by_cases hb : b = 0
+    · refine cmE_chart_B hab fun h => ?_
+      have hm : a * (a ^ 2 - 1) = 0 := by rw [hb] at hab; linear_combination -hab
+      rcases mul_eq_zero.1 hm with h0 | h1
+      · rw [h0] at h; norm_num at h
+      · have : (2 : ℂ) = 0 := by linear_combination h - 3 * h1
+        norm_num at this
+    · exact cmE_chart_A hab hb
+
+/-- `cmE` is smooth projective of dimension one, given that it is connected. -/
+theorem cmE_smoothProj_of_isConnected (h : IsConnected cmE) : SmoothProj 2 1 cmE :=
+  ⟨cmE_projAlg, h, fun _ hx => cmE_hasChart hx⟩
+
+/-- The 2-torus `segreT2` is connected. -/
+lemma segreT2_isConnected : IsConnected segreT2 := by
+  let E : (Fin 2 → ℝ) → (Fin 2 → ℂ) := fun x i => Complex.exp ((x i : ℂ) * Complex.I)
+  have hE : Continuous E := by fun_prop
+  have himg : E '' Set.univ = segreT2 := by
+    ext v
+    constructor
+    · rintro ⟨x, -, rfl⟩ i
+      exact Complex.norm_exp_ofReal_mul_I _
+    · intro hv
+      refine ⟨fun i => Complex.arg (v i), Set.mem_univ _, ?_⟩
+      funext i
+      have h := Complex.norm_mul_exp_arg_mul_I (v i)
+      rw [hv i, Complex.ofReal_one, one_mul] at h
+      exact h
+  rw [← himg]
+  exact isConnected_univ.image E hE.continuousOn
+
+/-- Connectedness of `cmE` from any continuous map from the 2-torus onto it. -/
+lemma cmE_isConnected_of_surj {φ : (Fin 2 → ℂ) → HSpace 2} (hφ : ContinuousOn φ segreT2)
+    (hmaps : Set.MapsTo φ segreT2 cmE) (hsurj : ∀ P ∈ cmE, ∃ v ∈ segreT2, φ v = P) :
+    IsConnected cmE := by
+  have : φ '' segreT2 = cmE := by
+    ext P
+    constructor
+    · rintro ⟨v, hv, rfl⟩; exact hmaps hv
+    · intro hP; obtain ⟨v, hv, rfl⟩ := hsurj P hP; exact ⟨v, hv, rfl⟩
+  rw [← this]
+  exact segreT2_isConnected.image φ hφ
+
+/-- `cmE` is smooth projective, given a torus parametrisation with a left inverse (Agy's A2a). -/
+theorem cmE_smoothProj_of_param {φ : (Fin 2 → ℂ) → HSpace 2} {ψ : HSpace 2 → (Fin 2 → ℂ)}
+    (hφ : ContinuousOn φ segreT2) (hmaps : Set.MapsTo φ segreT2 cmE)
+    (hψ : Set.MapsTo ψ cmE segreT2) (hφψ : ∀ P ∈ cmE, φ (ψ P) = P) : SmoothProj 2 1 cmE :=
+  cmE_smoothProj_of_isConnected
+    (cmE_isConnected_of_surj hφ hmaps fun P hP => ⟨ψ P, hψ hP, hφψ P hP⟩)
+
+/-- Hence `E × E` (Segre product in `CP⁸`) is smooth projective of dimension two. -/
+theorem cmEE_smoothProj_of_param {φ : (Fin 2 → ℂ) → HSpace 2} {ψ : HSpace 2 → (Fin 2 → ℂ)}
+    (hφ : ContinuousOn φ segreT2) (hmaps : Set.MapsTo φ segreT2 cmE)
+    (hψ : Set.MapsTo ψ cmE segreT2) (hφψ : ∀ P ∈ cmE, φ (ψ P) = P) :
+    SmoothProj 8 2 (segreProd cmE cmE) :=
+  segreProd_smoothProj (cmE_smoothProj_of_param hφ hmaps hψ hφψ)
+    (cmE_smoothProj_of_param hφ hmaps hψ hφψ)
+
+end CMCurve
+
 end OMA.HodgeStokesBridge
