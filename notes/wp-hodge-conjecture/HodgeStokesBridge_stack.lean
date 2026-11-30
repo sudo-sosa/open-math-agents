@@ -14158,6 +14158,3055 @@ theorem torus_offDiagonal_period_eq_of_homeo {n d : ℕ} {X : Set (HSpace n)}
 end T4HomeoTransfer
 
 
+/-! ## Elementary 4-Cylinder Homeomorphism `S^1 × S^1 ↔ E_Gauss`
+
+Constructs an explicit algebraic homeomorphism `gaussE_phi : segreT2 ↔ gaussE : gaussE_psi`
+between the real 2-torus `segreT2` and the Gaussian elliptic curve
+`gaussE = { [x : y : z] ∈ CP^2 | y^2 z = x^3 - x z^2 }` in `HSpace 2`, without
+Weierstrass P or the argument principle.
+
+Method: the Mobius map `w ↦ [ (R*w + 1)*(w - R) : √2*R*Y : (w - R)^2 ]` transforms
+`gaussE` to the symmetric quartic `Y^2 = (w^2 - r^2)*(w^2 - R^2)` with real branch points
+`±r = ±(√2 - 1)` and `±R = ±(√2 + 1)`, which splits along two symmetric confocal ellipses
+into an inner cylinder `C_in`, an outer cylinder `C_out` (smooth across `w = R`), and two
+annular sheets `A_+`, `A_-`, glued along the four circles `q = 1, i, -1, -i`. -/
+
+section GaussianEHomeo
+
+/-- The Gaussian elliptic curve `y^2 z = x^3 - x z^2` in `CP^2 ⊆ HSpace 2`. -/
+def gaussE : Set (HSpace 2) :=
+  { P | ∃ z : Fin 3 → ℂ, z ≠ 0 ∧ projPt z = P ∧ (z 1) ^ 2 * z 2 = (z 0) ^ 3 - z 0 * (z 2) ^ 2 }
+
+lemma ge_vec3_ext {a b : Fin 3 → ℂ} (h0 : a 0 = b 0) (h1 : a 1 = b 1) (h2 : a 2 = b 2) :
+    a = b := by
+  funext i
+  fin_cases i
+  · exact h0
+  · exact h1
+  · exact h2
+
+/-! ### 1. Constants and ellipse geometry -/
+
+noncomputable def ge_r : ℝ := Real.sqrt 2 - 1
+noncomputable def ge_R : ℝ := Real.sqrt 2 + 1
+noncomputable def ge_c0 : ℝ := 3 / (4 * ge_r)
+noncomputable def ge_s0 : ℝ := Real.sqrt (ge_c0 ^ 2 - 1)
+noncomputable def ge_e0 : ℝ := ge_c0 + ge_s0
+noncomputable def ge_ellA : ℝ := ge_r * ge_c0
+noncomputable def ge_ellB : ℝ := ge_r * ge_s0
+
+lemma ge_sqrt2_gt_one : (1 : ℝ) < Real.sqrt 2 := by
+  rw [← Real.sqrt_one]
+  exact Real.sqrt_lt_sqrt (by norm_num) (by norm_num)
+
+lemma ge_sqrt2_lt : Real.sqrt 2 < 3 / 2 := by
+  rw [show (3 / 2 : ℝ) = Real.sqrt (9 / 4) by
+    rw [show (9 / 4 : ℝ) = (3 / 2) ^ 2 by norm_num, Real.sqrt_sq (by norm_num)]]
+  exact Real.sqrt_lt_sqrt (by norm_num) (by norm_num)
+
+lemma ge_r_pos : 0 < ge_r := sub_pos.2 ge_sqrt2_gt_one
+
+lemma ge_R_pos : 0 < ge_R := by unfold ge_R; linarith [ge_sqrt2_gt_one]
+
+lemma ge_r_lt_half : ge_r < 1 / 2 := by unfold ge_r; linarith [ge_sqrt2_lt]
+
+lemma ge_r_mul_R : ge_r * ge_R = 1 := by
+  unfold ge_r ge_R
+  have hsq : Real.sqrt 2 ^ 2 = 2 := Real.sq_sqrt (by norm_num)
+  nlinarith
+
+lemma ge_R_sq_add_one : ge_R ^ 2 + 1 = 2 * Real.sqrt 2 * ge_R := by
+  unfold ge_R
+  have hsq : Real.sqrt 2 ^ 2 = 2 := Real.sq_sqrt (by norm_num)
+  nlinarith
+
+lemma ge_r_mul_R_c : (ge_r : ℂ) * (ge_R : ℂ) = 1 := by
+  exact_mod_cast ge_r_mul_R
+
+lemma ge_R_sq_add_one_c : (ge_R : ℂ) ^ 2 + 1 = 2 * (Real.sqrt 2 : ℂ) * (ge_R : ℂ) := by
+  exact_mod_cast ge_R_sq_add_one
+
+lemma ge_R_sub_one_c : (ge_R : ℂ) - 1 = (Real.sqrt 2 : ℂ) := by
+  have h : ge_R - 1 = Real.sqrt 2 := by unfold ge_R; ring
+  exact_mod_cast h
+
+lemma ge_R_add_one_c : (ge_R : ℂ) + 1 = (Real.sqrt 2 : ℂ) * (ge_R : ℂ) := by
+  have h : ge_R + 1 = Real.sqrt 2 * ge_R := by
+    unfold ge_R
+    have hsq : Real.sqrt 2 ^ 2 = 2 := Real.sq_sqrt (by norm_num)
+    nlinarith
+  exact_mod_cast h
+
+lemma ge_sqrt2_sq_c : (Real.sqrt 2 : ℂ) ^ 2 = 2 := by
+  exact_mod_cast Real.sq_sqrt (by norm_num : (0 : ℝ) ≤ 2)
+
+lemma ge_c0_gt : 3 / 2 < ge_c0 := by
+  unfold ge_c0
+  have hr : 4 * ge_r < 2 := by linarith [ge_r_lt_half]
+  have hrp : 0 < 4 * ge_r := by linarith [ge_r_pos]
+  rw [lt_div_iff₀ hrp]
+  nlinarith
+
+lemma ge_c0_gt_one : 1 < ge_c0 := lt_trans (by norm_num) ge_c0_gt
+
+lemma ge_s0_gt_one : 1 < ge_s0 := by
+  unfold ge_s0
+  have hc : 2 < ge_c0 ^ 2 := by nlinarith [ge_c0_gt]
+  rw [Real.lt_sqrt (by norm_num)]
+  linarith
+
+lemma ge_s0_pos : 0 < ge_s0 := lt_trans zero_lt_one ge_s0_gt_one
+
+lemma ge_s0_lt_c0 : ge_s0 < ge_c0 := by
+  unfold ge_s0
+  rw [Real.sqrt_lt' (lt_trans zero_lt_one ge_c0_gt_one)]
+  linarith
+
+lemma ge_c0_sq_sub_s0_sq : ge_c0 ^ 2 - ge_s0 ^ 2 = 1 := by
+  unfold ge_s0
+  have hnn : 0 ≤ ge_c0 ^ 2 - 1 := by nlinarith [ge_c0_gt_one]
+  rw [Real.sq_sqrt hnn]
+  ring
+
+lemma ge_e0_gt_one : 1 < ge_e0 := by
+  unfold ge_e0
+  linarith [ge_c0_gt_one, ge_s0_pos]
+
+lemma ge_e0_pos : 0 < ge_e0 := lt_trans zero_lt_one ge_e0_gt_one
+
+lemma ge_e0_inv : ge_e0⁻¹ = ge_c0 - ge_s0 := by
+  have hmul : ge_e0 * (ge_c0 - ge_s0) = 1 := by
+    unfold ge_e0
+    have h := ge_c0_sq_sub_s0_sq
+    linarith [show (ge_c0 + ge_s0) * (ge_c0 - ge_s0) = ge_c0 ^ 2 - ge_s0 ^ 2 by ring]
+  exact inv_eq_of_mul_eq_one_right hmul
+
+lemma ge_e0_inv_lt_one : ge_e0⁻¹ < 1 := inv_lt_one_of_one_lt₀ ge_e0_gt_one
+
+lemma ge_e0_inv_pos : 0 < ge_e0⁻¹ := inv_pos.2 ge_e0_pos
+
+lemma ge_e0_add_inv : ge_e0 + ge_e0⁻¹ = 2 * ge_c0 := by
+  rw [ge_e0_inv]; unfold ge_e0; ring
+
+lemma ge_e0_sub_inv : ge_e0 - ge_e0⁻¹ = 2 * ge_s0 := by
+  rw [ge_e0_inv]; unfold ge_e0; ring
+
+lemma ge_ellA_eq : ge_ellA = 3 / 4 := by
+  unfold ge_ellA ge_c0
+  field_simp [ge_r_pos.ne']
+
+lemma ge_ellB_pos : 0 < ge_ellB := mul_pos ge_r_pos ge_s0_pos
+
+lemma ge_ellB_gt_r : ge_r < ge_ellB := by
+  unfold ge_ellB
+  nlinarith [ge_r_pos, ge_s0_gt_one]
+
+lemma ge_ellB_lt_ellA : ge_ellB < ge_ellA := by
+  unfold ge_ellB ge_ellA
+  exact mul_lt_mul_of_pos_left ge_s0_lt_c0 ge_r_pos
+
+lemma ge_ellB_inv_lt_R : ge_ellB⁻¹ < ge_R := by
+  have h1 : ge_ellB⁻¹ = ge_R / ge_s0 := by
+    unfold ge_ellB
+    rw [inv_eq_one_div]
+    calc
+      (1 : ℝ) / (ge_r * ge_s0) = (ge_r * ge_R) / (ge_r * ge_s0) := by rw [ge_r_mul_R]
+      _ = ge_R / ge_s0 := by field_simp [ge_r_pos.ne']
+  rw [h1, div_lt_iff₀ ge_s0_pos]
+  nlinarith [ge_R_pos, ge_s0_gt_one]
+
+/-! ### 2. Elementary right-half-plane square root -/
+
+noncomputable def ge_rhpSqrt (ζ : ℂ) : ℂ :=
+  ⟨Real.sqrt ((‖ζ‖ + ζ.re) / 2), ζ.im / (2 * Real.sqrt ((‖ζ‖ + ζ.re) / 2))⟩
+
+lemma ge_rhpSqrt_arg_pos {ζ : ℂ} (hζ : 0 < ζ.re) : 0 < (‖ζ‖ + ζ.re) / 2 := by
+  have hle : 0 ≤ ‖ζ‖ := norm_nonneg ζ
+  linarith
+
+lemma ge_rhpSqrt_re_pos {ζ : ℂ} (hζ : 0 < ζ.re) : 0 < (ge_rhpSqrt ζ).re :=
+  Real.sqrt_pos.2 (ge_rhpSqrt_arg_pos hζ)
+
+lemma ge_rhpSqrt_sq {ζ : ℂ} (hζ : 0 < ζ.re) : (ge_rhpSqrt ζ) ^ 2 = ζ := by
+  set a : ℝ := Real.sqrt ((‖ζ‖ + ζ.re) / 2)
+  have ha : 0 < a := Real.sqrt_pos.2 (ge_rhpSqrt_arg_pos hζ)
+  have ha2 : a ^ 2 = (‖ζ‖ + ζ.re) / 2 := Real.sq_sqrt (ge_rhpSqrt_arg_pos hζ).le
+  have hns : ζ.re ^ 2 + ζ.im ^ 2 = ‖ζ‖ ^ 2 := by
+    have h1 := Complex.normSq_eq_norm_sq ζ
+    have h2 := Complex.normSq_apply ζ
+    linarith [show ζ.re * ζ.re + ζ.im * ζ.im = ζ.re ^ 2 + ζ.im ^ 2 by ring]
+  apply Complex.ext
+  · simp only [sq, Complex.mul_re, ge_rhpSqrt]
+    calc
+      a * a - (ζ.im / (2 * a)) * (ζ.im / (2 * a))
+          = (4 * (a ^ 2) ^ 2 - ζ.im ^ 2) / (4 * a ^ 2) := by field_simp [ha.ne']; ring
+      _ = (4 * ((‖ζ‖ + ζ.re) / 2) ^ 2 - ζ.im ^ 2) / (4 * ((‖ζ‖ + ζ.re) / 2)) := by rw [ha2]
+      _ = ζ.re := by
+          have hpos : 0 < 4 * ((‖ζ‖ + ζ.re) / 2) := by linarith [ge_rhpSqrt_arg_pos hζ]
+          field_simp [hpos.ne']
+          linarith
+  · simp only [sq, Complex.mul_im, ge_rhpSqrt]
+    change a * (ζ.im / (2 * a)) + (ζ.im / (2 * a)) * a = ζ.im
+    field_simp [ha.ne']
+    ring
+
+lemma ge_rhpSqrt_unique {w ζ : ℂ} (hζ : 0 < ζ.re) (hsq : w ^ 2 = ζ) (hw : 0 < w.re) :
+    w = ge_rhpSqrt ζ := by
+  have hrt : w ^ 2 = (ge_rhpSqrt ζ) ^ 2 := hsq.trans (ge_rhpSqrt_sq hζ).symm
+  have hmul : (w - ge_rhpSqrt ζ) * (w + ge_rhpSqrt ζ) = 0 := by linear_combination hrt
+  have hne : w + ge_rhpSqrt ζ ≠ 0 := by
+    intro h0
+    have hre := congrArg Complex.re h0
+    simp only [Complex.add_re, Complex.zero_re] at hre
+    linarith [ge_rhpSqrt_re_pos hζ]
+  exact sub_eq_zero.1 ((mul_eq_zero.1 hmul).resolve_right hne)
+
+lemma ge_rhpSqrt_mul_real {c : ℝ} (hc : 0 < c) {ζ : ℂ} (hζ : 0 < ζ.re) :
+    ge_rhpSqrt ((c : ℂ) ^ 2 * ζ) = (c : ℂ) * ge_rhpSqrt ζ := by
+  have hcre : 0 < ((c : ℂ) ^ 2 * ζ).re := by
+    rw [← Complex.ofReal_pow, Complex.mul_re, Complex.ofReal_re, Complex.ofReal_im, zero_mul, sub_zero]
+    exact mul_pos (sq_pos_of_pos hc) hζ
+  symm
+  refine ge_rhpSqrt_unique hcre ?_ ?_
+  · rw [mul_pow, ge_rhpSqrt_sq hζ]
+  · simp only [Complex.mul_re, Complex.ofReal_re, Complex.ofReal_im, zero_mul, sub_zero]
+    exact mul_pos hc (ge_rhpSqrt_re_pos hζ)
+
+lemma ge_rhpSqrt_continuousOn : ContinuousOn ge_rhpSqrt {ζ : ℂ | 0 < ζ.re} := by
+  have ha : ContinuousOn (fun ζ : ℂ => Real.sqrt ((‖ζ‖ + ζ.re) / 2)) {ζ : ℂ | 0 < ζ.re} :=
+    Continuous.continuousOn
+      (Real.continuous_sqrt.comp ((continuous_norm.add Complex.continuous_re).div_const 2))
+  have him : ContinuousOn (fun ζ : ℂ => ζ.im / (2 * Real.sqrt ((‖ζ‖ + ζ.re) / 2)))
+      {ζ : ℂ | 0 < ζ.re} := by
+    refine Complex.continuous_im.continuousOn.div (continuousOn_const.mul ha) fun ζ hζ => ?_
+    exact mul_ne_zero (by norm_num) (ge_rhpSqrt_re_pos hζ).ne'
+  have h_add : ContinuousOn (fun ζ : ℂ => (Real.sqrt ((‖ζ‖ + ζ.re) / 2) : ℂ) +
+      ((ζ.im / (2 * Real.sqrt ((‖ζ‖ + ζ.re) / 2)) : ℝ) : ℂ) * Complex.I) {ζ : ℂ | 0 < ζ.re} :=
+    (Complex.continuous_ofReal.continuousOn.comp ha (Set.mapsTo_univ _ _)).add
+      ((Complex.continuous_ofReal.continuousOn.comp him (Set.mapsTo_univ _ _)).mul
+        continuousOn_const)
+  refine h_add.congr fun ζ _ => ?_
+  dsimp only [ge_rhpSqrt]
+  apply Complex.ext
+  · rw [Complex.add_re, Complex.ofReal_re, Complex.mul_re, Complex.ofReal_re, Complex.ofReal_im,
+      Complex.I_re, Complex.I_im]
+    ring
+  · rw [Complex.add_im, Complex.ofReal_im, Complex.mul_im, Complex.ofReal_re, Complex.ofReal_im,
+      Complex.I_re, Complex.I_im]
+    ring
+
+/-! ### 3. Circle, ellipse, and quartic helpers -/
+
+lemma ge_star_eq_inv {u : ℂ} (hu : ‖u‖ = 1) : star u = u⁻¹ := by
+  have h1 : (Complex.normSq u : ℂ) = u * star u := by rw [Complex.star_def, Complex.mul_conj]
+  have h2 : Complex.normSq u = 1 := by rw [Complex.normSq_eq_norm_sq, hu, one_pow]
+  have hmul : star u * u = 1 := by rw [mul_comm, ← h1, h2, Complex.ofReal_one]
+  exact (inv_eq_of_mul_eq_one_left hmul).symm
+
+lemma ge_star_re {u : ℂ} : (star u).re = u.re := Complex.conj_re u
+lemma ge_star_im {u : ℂ} : (star u).im = -u.im := Complex.conj_im u
+
+lemma ge_re_pos_of_norm_lt_one {ζ : ℂ} (h : ‖ζ‖ < 1) : 0 < (1 - ζ).re := by
+  have hle : ζ.re ≤ ‖ζ‖ := Complex.re_le_norm ζ
+  simp only [Complex.sub_re, Complex.one_re]
+  linarith
+
+lemma ge_re_pos_R_sq_sub {w : ℂ} (hw : ‖w‖ < ge_R) : 0 < ((ge_R : ℂ) ^ 2 - w ^ 2).re := by
+  have hnw : ‖w ^ 2‖ < ge_R ^ 2 := by
+    rw [norm_pow]
+    nlinarith [norm_nonneg w]
+  have hre : (w ^ 2).re ≤ ‖w ^ 2‖ := Complex.re_le_norm _
+  simp only [Complex.sub_re]
+  have hR : ((ge_R : ℂ) ^ 2).re = ge_R ^ 2 := by
+    rw [← Complex.ofReal_pow, Complex.ofReal_re]
+  linarith
+
+noncomputable def ge_Q (w : ℂ) : ℝ :=
+  (w.re / ge_ellA) ^ 2 + (w.im / ge_ellB) ^ 2
+
+noncomputable def ge_zbnd (u : ℂ) : ℂ :=
+  (ge_r / 2 : ℂ) * ((ge_e0 : ℂ) * u + (ge_e0⁻¹ : ℂ) * star u)
+
+lemma ge_Q_star (w : ℂ) : ge_Q (star w) = ge_Q w := by
+  simp [ge_Q, neg_div]
+
+lemma ge_Q_smul (c : ℝ) (w : ℂ) : ge_Q ((c : ℂ) * w) = c ^ 2 * ge_Q w := by
+  simp only [ge_Q, Complex.mul_re, Complex.mul_im, Complex.ofReal_re, Complex.ofReal_im,
+    zero_mul, sub_zero, add_zero, mul_div_assoc, mul_pow]
+  ring
+
+lemma ge_w_re_im {ρ : ℝ} {u : ℂ} :
+    let w : ℂ := (ge_r / 2 : ℂ) * ((ρ : ℂ) * u + ((ρ⁻¹ : ℝ) : ℂ) * star u)
+    w.re = (ge_r / 2) * (ρ + ρ⁻¹) * u.re ∧ w.im = (ge_r / 2) * (ρ - ρ⁻¹) * u.im := by
+  intro w
+  dsimp only [w]
+  constructor
+  · simp only [Complex.mul_re, Complex.add_re, Complex.div_ofNat_re, Complex.div_ofNat_im,
+      Complex.ofReal_re, Complex.ofReal_im, ge_star_re, zero_mul, sub_zero]
+    ring
+  · simp only [Complex.mul_im, Complex.add_im, Complex.div_ofNat_re,
+      Complex.div_ofNat_im, Complex.ofReal_re, Complex.ofReal_im, ge_star_im, zero_mul, add_zero]
+    ring
+
+lemma ge_Q_ellipse_formula {ρ : ℝ} (hρ : 0 < ρ) {u : ℂ} (hu : ‖u‖ = 1) :
+    let w : ℂ := (ge_r / 2 : ℂ) * ((ρ : ℂ) * u + ((ρ⁻¹ : ℝ) : ℂ) * star u)
+    ge_Q w - 1 =
+      ((ρ + ρ⁻¹) ^ 2 - 4 * ge_c0 ^ 2) * ((u.re / (2 * ge_c0)) ^ 2 + (u.im / (2 * ge_s0)) ^ 2) := by
+  intro w
+  obtain ⟨hre, him⟩ := ge_w_re_im (ρ := ρ) (u := u)
+  change w.re = _ at hre
+  change w.im = _ at him
+  have hu2 : u.re ^ 2 + u.im ^ 2 = 1 := by
+    have h1 := Complex.normSq_eq_norm_sq u
+    have h2 := Complex.normSq_apply u
+    rw [hu] at h1
+    nlinarith
+  have hc0 : ge_c0 ≠ 0 := by linarith [ge_c0_gt_one]
+  have hs0 : ge_s0 ≠ 0 := ge_s0_pos.ne'
+  have hA : w.re / ge_ellA = ((ρ + ρ⁻¹) / (2 * ge_c0)) * u.re := by
+    rw [hre, show ge_ellA = ge_r * ge_c0 from rfl]
+    field_simp [ge_r_pos.ne', hc0]
+  have hB : w.im / ge_ellB = ((ρ - ρ⁻¹) / (2 * ge_s0)) * u.im := by
+    rw [him, show ge_ellB = ge_r * ge_s0 from rfl]
+    field_simp [ge_r_pos.ne', hs0]
+  have hD : (ρ + ρ⁻¹) ^ 2 - 4 * ge_c0 ^ 2 = (ρ - ρ⁻¹) ^ 2 - 4 * ge_s0 ^ 2 := by
+    have hc := ge_c0_sq_sub_s0_sq
+    field_simp [hρ.ne']
+    linear_combination 4 * ρ ^ 2 * (-hc)
+  unfold ge_Q
+  rw [hA, hB]
+  have h1 : (((ρ + ρ⁻¹) / (2 * ge_c0)) * u.re) ^ 2 + (((ρ - ρ⁻¹) / (2 * ge_s0)) * u.im) ^ 2 - 1 =
+      (((ρ + ρ⁻¹) ^ 2 - 4 * ge_c0 ^ 2) / (4 * ge_c0 ^ 2)) * u.re ^ 2 +
+        (((ρ - ρ⁻¹) ^ 2 - 4 * ge_s0 ^ 2) / (4 * ge_s0 ^ 2)) * u.im ^ 2 := by
+    calc
+      (((ρ + ρ⁻¹) / (2 * ge_c0)) * u.re) ^ 2 + (((ρ - ρ⁻¹) / (2 * ge_s0)) * u.im) ^ 2 - 1
+          = (((ρ + ρ⁻¹) / (2 * ge_c0)) * u.re) ^ 2 + (((ρ - ρ⁻¹) / (2 * ge_s0)) * u.im) ^ 2 -
+              (u.re ^ 2 + u.im ^ 2) := by rw [hu2]
+      _ = (((ρ + ρ⁻¹) ^ 2 - 4 * ge_c0 ^ 2) / (4 * ge_c0 ^ 2)) * u.re ^ 2 +
+            (((ρ - ρ⁻¹) ^ 2 - 4 * ge_s0 ^ 2) / (4 * ge_s0 ^ 2)) * u.im ^ 2 := by
+            field_simp [hc0, hs0]
+            ring
+  rw [h1, ← hD]
+  ring
+
+lemma ge_Q_ellipse_iff {ρ : ℝ} (hρ : 0 < ρ) {u : ℂ} (hu : ‖u‖ = 1) :
+    ge_Q ((ge_r / 2 : ℂ) * ((ρ : ℂ) * u + ((ρ⁻¹ : ℝ) : ℂ) * star u)) ≤ 1 ↔
+      ge_e0⁻¹ ≤ ρ ∧ ρ ≤ ge_e0 := by
+  have hu2 : u.re ^ 2 + u.im ^ 2 = 1 := by
+    have h1 := Complex.normSq_eq_norm_sq u
+    have h2 := Complex.normSq_apply u
+    rw [hu] at h1
+    nlinarith
+  have hpos : 0 < (u.re / (2 * ge_c0)) ^ 2 + (u.im / (2 * ge_s0)) ^ 2 := by
+    have h1 : 0 ≤ (u.re / (2 * ge_c0)) ^ 2 := sq_nonneg _
+    have h2 : 0 ≤ (u.im / (2 * ge_s0)) ^ 2 := sq_nonneg _
+    rcases eq_or_ne u.re 0 with hr0 | hr0
+    · have hi : u.im ^ 2 = 1 := by rw [hr0, sq, zero_mul, zero_add] at hu2; exact hu2
+      have hdiv : 0 < (u.im / (2 * ge_s0)) ^ 2 := by
+        rw [div_pow, hi]
+        exact div_pos one_pos (sq_pos_of_pos (mul_pos (by norm_num) ge_s0_pos))
+      exact add_pos_of_nonneg_of_pos h1 hdiv
+    · have hdiv : 0 < (u.re / (2 * ge_c0)) ^ 2 := by
+        rw [div_pow]
+        exact div_pos (sq_pos_of_ne_zero hr0)
+          (sq_pos_of_pos (mul_pos (by norm_num) (lt_trans zero_lt_one ge_c0_gt_one)))
+      exact add_pos_of_pos_of_nonneg hdiv h2
+  have hfac : ρ ^ 2 * ((ρ + ρ⁻¹) ^ 2 - 4 * ge_c0 ^ 2) =
+      (ρ - ge_e0) * (ρ - ge_e0⁻¹) * (ρ ^ 2 + 2 * ge_c0 * ρ + 1) := by
+    have hsum : ge_e0 + ge_e0⁻¹ = 2 * ge_c0 := ge_e0_add_inv
+    have hmul : ge_e0 * ge_e0⁻¹ = 1 := mul_inv_cancel₀ ge_e0_pos.ne'
+    have h1 : ρ ^ 2 * ((ρ + ρ⁻¹) ^ 2 - 4 * ge_c0 ^ 2) = (ρ ^ 2 + 1) ^ 2 - 4 * ge_c0 ^ 2 * ρ ^ 2 := by
+      field_simp [hρ.ne']
+    rw [h1]
+    calc
+      (ρ ^ 2 + 1) ^ 2 - 4 * ge_c0 ^ 2 * ρ ^ 2
+          = (ρ ^ 2 - 2 * ge_c0 * ρ + 1) * (ρ ^ 2 + 2 * ge_c0 * ρ + 1) := by ring
+      _ = (ρ ^ 2 - (ge_e0 + ge_e0⁻¹) * ρ + ge_e0 * ge_e0⁻¹) * (ρ ^ 2 + 2 * ge_c0 * ρ + 1) := by
+            rw [hsum, hmul]
+      _ = (ρ - ge_e0) * (ρ - ge_e0⁻¹) * (ρ ^ 2 + 2 * ge_c0 * ρ + 1) := by ring
+  have hquad : 0 < ρ ^ 2 + 2 * ge_c0 * ρ + 1 := by nlinarith [ge_c0_gt_one]
+  rw [← sub_nonpos, ge_Q_ellipse_formula hρ hu]
+  constructor
+  · intro hle
+    have hD : (ρ + ρ⁻¹) ^ 2 - 4 * ge_c0 ^ 2 ≤ 0 := nonpos_of_mul_nonpos_left hle hpos
+    have hprod : (ρ - ge_e0) * (ρ - ge_e0⁻¹) * (ρ ^ 2 + 2 * ge_c0 * ρ + 1) ≤ 0 := by
+      rw [← hfac]
+      exact mul_nonpos_of_nonneg_of_nonpos (sq_nonneg ρ) hD
+    have hlin : (ρ - ge_e0) * (ρ - ge_e0⁻¹) ≤ 0 := nonpos_of_mul_nonpos_left hprod hquad
+    rcases lt_or_ge ρ ge_e0⁻¹ with hlt | hge
+    · have : 0 < (ρ - ge_e0) * (ρ - ge_e0⁻¹) :=
+        mul_pos_of_neg_of_neg (by linarith [ge_e0_inv_lt_one, ge_e0_gt_one]) (by linarith)
+      linarith
+    · refine ⟨hge, ?_⟩
+      by_contra hgt
+      push Not at hgt
+      have : 0 < (ρ - ge_e0) * (ρ - ge_e0⁻¹) :=
+        mul_pos (by linarith) (by linarith [ge_e0_inv_lt_one, ge_e0_gt_one])
+      linarith
+  · rintro ⟨h1, h2⟩
+    have hlin : (ρ - ge_e0) * (ρ - ge_e0⁻¹) ≤ 0 :=
+      mul_nonpos_of_nonpos_of_nonneg (by linarith) (by linarith)
+    have hD : (ρ + ρ⁻¹) ^ 2 - 4 * ge_c0 ^ 2 ≤ 0 := by
+      have hprod : ρ ^ 2 * ((ρ + ρ⁻¹) ^ 2 - 4 * ge_c0 ^ 2) ≤ 0 := by
+        rw [hfac]
+        exact mul_nonpos_of_nonpos_of_nonneg hlin hquad.le
+      exact nonpos_of_mul_nonpos_right hprod (sq_pos_of_pos hρ)
+    exact mul_nonpos_of_nonpos_of_nonneg hD hpos.le
+
+lemma ge_Q_zbnd {u : ℂ} (hu : ‖u‖ = 1) : ge_Q (ge_zbnd u) = 1 := by
+  have h := ge_Q_ellipse_formula ge_e0_pos hu
+  have hzb : ge_zbnd u = (ge_r / 2 : ℂ) * ((ge_e0 : ℂ) * u + ((ge_e0⁻¹ : ℝ) : ℂ) * star u) := by
+    simp [ge_zbnd, Complex.ofReal_inv]
+  have he_real : (ge_e0 + ge_e0⁻¹) ^ 2 - 4 * ge_c0 ^ 2 = 0 := by rw [ge_e0_add_inv]; ring
+  rw [hzb]
+  dsimp only at h
+  rw [he_real, zero_mul, sub_eq_zero] at h
+  exact h
+
+lemma ge_zbnd_re_im (u : ℂ) :
+    (ge_zbnd u).re = ge_r * ge_c0 * u.re ∧ (ge_zbnd u).im = ge_r * ge_s0 * u.im := by
+  have h := ge_w_re_im (ρ := ge_e0) (u := u)
+  have hzb : ge_zbnd u = (ge_r / 2 : ℂ) * ((ge_e0 : ℂ) * u + ((ge_e0⁻¹ : ℝ) : ℂ) * star u) := by
+    simp [ge_zbnd, Complex.ofReal_inv]
+  rw [hzb]
+  dsimp only at h
+  constructor
+  · rw [h.1, ge_e0_add_inv]; ring
+  · rw [h.2, ge_e0_sub_inv]; ring
+
+lemma ge_zbnd_star (u : ℂ) : ge_zbnd (star u) = star (ge_zbnd u) := by
+  have h1 := ge_zbnd_re_im (star u)
+  have h2 := ge_zbnd_re_im u
+  apply Complex.ext
+  · rw [h1.1, ge_star_re, ge_star_re, h2.1]
+  · rw [h1.2, ge_star_im, ge_star_im, h2.2]; ring
+
+lemma ge_norm_le_of_Q_le_one {w : ℂ} (hw : ge_Q w ≤ 1) : ‖w‖ ≤ 3 / 4 := by
+  have hw2 : ‖w‖ ^ 2 = w.re ^ 2 + w.im ^ 2 := by
+    have h1 := Complex.normSq_eq_norm_sq w
+    have h2 := Complex.normSq_apply w
+    linarith [show w.re * w.re + w.im * w.im = w.re ^ 2 + w.im ^ 2 by ring]
+  have hle : w.re ^ 2 + w.im ^ 2 ≤ (3 / 4 : ℝ) ^ 2 * ge_Q w := by
+    have hAB : ge_ellB ≤ 3 / 4 := ge_ellA_eq ▸ ge_ellB_lt_ellA.le
+    have hBpos : 0 < ge_ellB := ge_ellB_pos
+    have hAeq : ge_ellA = 3 / 4 := ge_ellA_eq
+    unfold ge_Q
+    rw [hAeq]
+    have hre : w.re ^ 2 = (3 / 4) ^ 2 * (w.re / (3 / 4)) ^ 2 := by ring
+    have him : w.im ^ 2 ≤ (3 / 4) ^ 2 * (w.im / ge_ellB) ^ 2 := by
+      have : w.im ^ 2 = ge_ellB ^ 2 * (w.im / ge_ellB) ^ 2 := by field_simp [hBpos.ne']
+      rw [this]
+      exact mul_le_mul_of_nonneg_right (pow_le_pow_left₀ hBpos.le hAB 2) (sq_nonneg _)
+    linarith
+  have hsq : ‖w‖ ^ 2 ≤ (3 / 4 : ℝ) ^ 2 := by rw [hw2]; nlinarith
+  nlinarith [norm_nonneg w]
+
+lemma ge_norm_bounds_of_Q_eq_one {z0 : ℂ} (hz0 : ge_Q z0 = 1) :
+    ge_ellB ≤ ‖z0‖ ∧ ‖z0‖ ≤ 3 / 4 := by
+  refine ⟨?_, ge_norm_le_of_Q_le_one hz0.le⟩
+  have hw2 : ‖z0‖ ^ 2 = z0.re ^ 2 + z0.im ^ 2 := by
+    have h1 := Complex.normSq_eq_norm_sq z0
+    have h2 := Complex.normSq_apply z0
+    linarith [show z0.re * z0.re + z0.im * z0.im = z0.re ^ 2 + z0.im ^ 2 by ring]
+  have hle : ge_ellB ^ 2 * ge_Q z0 ≤ z0.re ^ 2 + z0.im ^ 2 := by
+    have hAB : ge_ellB ≤ ge_ellA := ge_ellB_lt_ellA.le
+    have hBpos : 0 < ge_ellB := ge_ellB_pos
+    have hApos : 0 < ge_ellA := by rw [ge_ellA_eq]; norm_num
+    unfold ge_Q
+    have him : ge_ellB ^ 2 * (z0.im / ge_ellB) ^ 2 = z0.im ^ 2 := by field_simp [hBpos.ne']
+    have hre : ge_ellB ^ 2 * (z0.re / ge_ellA) ^ 2 ≤ z0.re ^ 2 := by
+      have hr : z0.re ^ 2 = ge_ellA ^ 2 * (z0.re / ge_ellA) ^ 2 := by field_simp [hApos.ne']
+      rw [hr]
+      exact mul_le_mul_of_nonneg_right (pow_le_pow_left₀ hBpos.le hAB 2) (sq_nonneg _)
+    linarith
+  rw [hz0, mul_one, ← hw2] at hle
+  nlinarith [norm_nonneg z0, ge_ellB_pos]
+
+lemma ge_zbnd_ne_zero {u : ℂ} (hu : ‖u‖ = 1) : ge_zbnd u ≠ 0 := by
+  intro h0
+  have hq := ge_Q_zbnd hu
+  rw [h0] at hq
+  simp [ge_Q] at hq
+
+lemma ge_uv_div_w_re_pos {e : ℝ} (he : 1 < e) {u : ℂ} (hu : ‖u‖ = 1) :
+    let w : ℂ := (ge_r / 2 : ℂ) * ((e : ℂ) * u + ((e⁻¹ : ℝ) : ℂ) * star u)
+    let uv : ℂ := (ge_r / 2 : ℂ) * ((e : ℂ) * u - ((e⁻¹ : ℝ) : ℂ) * star u)
+    w ≠ 0 ∧ 0 < (uv / w).re ∧ (uv / w) ^ 2 = 1 - (ge_r : ℂ) ^ 2 / w ^ 2 := by
+  intro w uv
+  have hepos : 0 < e := lt_trans zero_lt_one he
+  have h1 : (ge_r / 2 : ℂ) ≠ 0 := by
+    have : (ge_r / 2 : ℝ) ≠ 0 := by linarith [ge_r_pos]
+    exact_mod_cast this
+  have hstar : star u = u⁻¹ := ge_star_eq_inv hu
+  have hne : (e : ℂ) * u + ((e⁻¹ : ℝ) : ℂ) * star u ≠ 0 := by
+    intro h0
+    have heq : (e : ℂ) * u = -(((e⁻¹ : ℝ) : ℂ) * star u) := eq_neg_of_add_eq_zero_left h0
+    have hn := congrArg norm heq
+    simp only [norm_mul, norm_neg, Complex.norm_real, Real.norm_eq_abs, abs_of_pos hepos,
+      abs_of_pos (inv_pos.2 hepos), hu, mul_one, norm_star] at hn
+    have hmul : e * e = 1 := by
+      calc
+        e * e = e * e⁻¹ := by rw [← hn]
+        _ = 1 := mul_inv_cancel₀ hepos.ne'
+    nlinarith
+  have hwne : w ≠ 0 := mul_ne_zero h1 hne
+  refine ⟨hwne, ?_, ?_⟩
+  · set A : ℂ := (e : ℂ) * u + ((e⁻¹ : ℝ) : ℂ) * star u
+    set B : ℂ := (e : ℂ) * u - ((e⁻¹ : ℝ) : ℂ) * star u
+    have hdiv : uv / w = B / A := by
+      dsimp only [uv, w, A, B]
+      rw [mul_div_mul_left _ _ h1]
+    have hre : (B / A).re = (B * star A).re / Complex.normSq A := by
+      rw [Complex.div_re, Complex.normSq_apply, Complex.mul_re, ge_star_re, ge_star_im]
+      ring
+    have hu_sq : u * star u = 1 := by rw [hstar, mul_inv_cancel₀ (by intro h; simp [h] at hu)]
+    have hBstarA : (B * star A).re = e ^ 2 - e⁻¹ ^ 2 := by
+      have hid : B * star A =
+          (((e ^ 2 - e⁻¹ ^ 2 : ℝ) : ℂ) * (u * star u)) +
+            (((e : ℂ) * ((e⁻¹ : ℝ) : ℂ)) * (u ^ 2 - (star u) ^ 2)) := by
+        dsimp only [A, B]
+        simp only [star_add, star_mul, Complex.star_def, Complex.conj_ofReal, Complex.conj_conj,
+          Complex.ofReal_sub, Complex.ofReal_pow]
+        ring
+      rw [hid, hu_sq, mul_one, Complex.add_re, Complex.ofReal_re]
+      have hmid : (((e : ℂ) * ((e⁻¹ : ℝ) : ℂ)) * (u ^ 2 - (star u) ^ 2)).re = 0 := by
+        have hee : (e : ℂ) * ((e⁻¹ : ℝ) : ℂ) = 1 := by exact_mod_cast mul_inv_cancel₀ hepos.ne'
+        rw [hee, one_mul, Complex.sub_re]
+        have hs : ((star u) ^ 2).re = (u ^ 2).re := by
+          simp only [sq, Complex.mul_re, ge_star_re, ge_star_im]
+          ring
+        linarith
+      linarith
+    rw [hdiv, hre, hBstarA]
+    refine div_pos ?_ (Complex.normSq_pos.2 hne)
+    have hlt : e⁻¹ < e := lt_trans (inv_lt_one_of_one_lt₀ he) he
+    nlinarith [inv_pos.2 hepos]
+  · have hu_ne : u ≠ 0 := by intro h; simp [h] at hu
+    have hid : w ^ 2 - uv ^ 2 = (ge_r : ℂ) ^ 2 := by
+      dsimp only [w, uv]
+      rw [hstar]
+      have hsq : (u * u⁻¹) = 1 := mul_inv_cancel₀ hu_ne
+      calc
+        ((ge_r : ℂ) / 2 * ((e : ℂ) * u + ((e⁻¹ : ℝ) : ℂ) * u⁻¹)) ^ 2 -
+            ((ge_r : ℂ) / 2 * ((e : ℂ) * u - ((e⁻¹ : ℝ) : ℂ) * u⁻¹)) ^ 2
+            = (ge_r : ℂ) ^ 2 * ((e : ℂ) * ((e⁻¹ : ℝ) : ℂ)) * (u * u⁻¹) := by ring
+        _ = (ge_r : ℂ) ^ 2 := by
+            have hee : (e : ℂ) * ((e⁻¹ : ℝ) : ℂ) = 1 := by
+              exact_mod_cast mul_inv_cancel₀ hepos.ne'
+            rw [hee, hsq, mul_one, mul_one]
+    field_simp [hwne]
+    linear_combination -hid
+
+/-! ### 4. Homogeneous quartic-to-cubic maps -/
+
+noncomputable def ge_quarticToProj (w Y : ℂ) : HSpace 2 :=
+  projPt ![((ge_R : ℂ) * w + 1) * (w - (ge_R : ℂ)), (Real.sqrt 2 : ℂ) * (ge_R : ℂ) * Y,
+    (w - (ge_R : ℂ)) ^ 2]
+
+noncomputable def ge_outToProj (z' : ℂ) : HSpace 2 :=
+  let w' : ℂ := (ge_r / 2 : ℂ) * (z' + z'⁻¹)
+  projPt ![-2 * ((ge_R : ℂ) + w') * z' * (z' - 1),
+    2 * (Real.sqrt 2 : ℂ) * Complex.I * z' * (z' + 1) * ge_rhpSqrt ((ge_R : ℂ) ^ 2 - w' ^ 2),
+    (z' - 1) ^ 3]
+
+lemma ge_quarticToProj_mem {w Y : ℂ} (hw : w ≠ (ge_R : ℂ))
+    (hY : Y ^ 2 = (w ^ 2 - (ge_r : ℂ) ^ 2) * (w ^ 2 - (ge_R : ℂ) ^ 2)) :
+    ge_quarticToProj w Y ∈ gaussE := by
+  let v : Fin 3 → ℂ :=
+    ![((ge_R : ℂ) * w + 1) * (w - (ge_R : ℂ)), (Real.sqrt 2 : ℂ) * (ge_R : ℂ) * Y,
+      (w - (ge_R : ℂ)) ^ 2]
+  refine ⟨v, ?_, rfl, ?_⟩
+  · intro hv0
+    exact pow_ne_zero 2 (sub_ne_zero.2 hw) (congrFun hv0 2)
+  · simp only [v, Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.cons_val]
+    set s : ℂ := (Real.sqrt 2 : ℂ)
+    set R : ℂ := (ge_R : ℂ)
+    set r : ℂ := (ge_r : ℂ)
+    have hrR : r * R = 1 := ge_r_mul_R_c
+    have hRsub : R - 1 = s := ge_R_sub_one_c
+    have hRadd : R + 1 = s * R := ge_R_add_one_c
+    have hs2 : s ^ 2 = 2 := ge_sqrt2_sq_c
+    have hf1 : (R * w + 1) - (w - R) = s * (w + R) := by
+      linear_combination w * hRsub + hRadd
+    have hf2 : (R * w + 1) + (w - R) = s * R * (w - r) := by
+      linear_combination w * hRadd - hRsub + s * hrR
+    have hdiff : (R * w + 1) ^ 2 - (w - R) ^ 2 = 2 * R * (w + R) * (w - r) := by
+      calc
+        (R * w + 1) ^ 2 - (w - R) ^ 2
+            = ((R * w + 1) - (w - R)) * ((R * w + 1) + (w - R)) := by ring
+        _ = (s * (w + R)) * (s * R * (w - r)) := by rw [hf1, hf2]
+        _ = s ^ 2 * R * (w + R) * (w - r) := by ring
+        _ = 2 * R * (w + R) * (w - r) := by rw [hs2]
+    have hRw : R * w + 1 = R * (w + r) := by linear_combination -hrR
+    calc
+      (s * R * Y) ^ 2 * (w - R) ^ 2
+          = s ^ 2 * R ^ 2 * Y ^ 2 * (w - R) ^ 2 := by ring
+      _ = 2 * R ^ 2 * ((w ^ 2 - r ^ 2) * (w ^ 2 - R ^ 2)) * (w - R) ^ 2 := by rw [hs2, hY]
+      _ = (R * (w + r)) * (w - R) ^ 3 * (2 * R * (w + R) * (w - r)) := by ring
+      _ = ((R * w + 1) * (w - R)) * ((R * w + 1) ^ 2 - (w - R) ^ 2) * (w - R) ^ 2 := by
+            rw [← hRw, ← hdiff]
+            ring
+      _ = ((R * w + 1) * (w - R)) ^ 3 - ((R * w + 1) * (w - R)) * ((w - R) ^ 2) ^ 2 := by ring
+
+lemma ge_outToProj_mem {z' : ℂ} (hz' : z' ≠ 0)
+    (hre : 0 < ((ge_R : ℂ) ^ 2 - ((ge_r / 2 : ℂ) * (z' + z'⁻¹)) ^ 2).re) :
+    ge_outToProj z' ∈ gaussE := by
+  set w' : ℂ := (ge_r / 2 : ℂ) * (z' + z'⁻¹)
+  set S : ℂ := ge_rhpSqrt ((ge_R : ℂ) ^ 2 - w' ^ 2)
+  set s : ℂ := (Real.sqrt 2 : ℂ)
+  set R : ℂ := (ge_R : ℂ)
+  set r : ℂ := (ge_r : ℂ)
+  let v : Fin 3 → ℂ :=
+    ![-2 * (R + w') * z' * (z' - 1), 2 * s * Complex.I * z' * (z' + 1) * S, (z' - 1) ^ 3]
+  have hS : S ≠ 0 := by
+    intro hs0
+    have hre0 := congrArg Complex.re hs0
+    rw [Complex.zero_re] at hre0
+    linarith [ge_rhpSqrt_re_pos hre]
+  refine ⟨v, ?_, rfl, ?_⟩
+  · intro hv0
+    by_cases hz1 : z' = 1
+    · have h1 : v 1 = 0 := congrFun hv0 1
+      simp only [v, Matrix.cons_val_one, hz1] at h1
+      have hsne : s ≠ 0 :=
+        Complex.ofReal_ne_zero.2 (Real.sqrt_pos.2 (by norm_num : (0 : ℝ) < 2)).ne'
+      have hprod : 2 * s * Complex.I * 1 * (1 + 1) * S = 0 := h1
+      simp only [mul_one, mul_eq_zero, OfNat.ofNat_ne_zero, hsne, Complex.I_ne_zero, hS,
+        or_self, false_or] at hprod
+      norm_num at hprod
+    · exact pow_ne_zero 3 (sub_ne_zero.2 hz1) (congrFun hv0 2)
+  · simp only [v, Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.cons_val]
+    have hrR : r * R = 1 := ge_r_mul_R_c
+    have hRsub : R - 1 = s := ge_R_sub_one_c
+    have hRadd : R + 1 = s * R := ge_R_add_one_c
+    have hs2 : s ^ 2 = 2 := ge_sqrt2_sq_c
+    have hS2 : S ^ 2 = R ^ 2 - w' ^ 2 := by
+      dsimp only [S]
+      exact ge_rhpSqrt_sq hre
+    have hwz : 2 * z' * w' = r * (z' ^ 2 + 1) := by
+      dsimp only [w', r]
+      field_simp [hz']
+    have hz_minus : (z' - 1) ^ 2 = -2 * z' * (1 - R * w') := by
+      calc
+        (z' - 1) ^ 2 = z' ^ 2 + 1 - 2 * z' := by ring
+        _ = r * R * (z' ^ 2 + 1) - 2 * z' := by rw [hrR, one_mul]
+        _ = R * (2 * z' * w') - 2 * z' := by rw [hwz]; ring
+        _ = -2 * z' * (1 - R * w') := by ring
+    have hz_plus : (z' + 1) ^ 2 = 2 * z' * (1 + R * w') := by
+      calc
+        (z' + 1) ^ 2 = z' ^ 2 + 1 + 2 * z' := by ring
+        _ = r * R * (z' ^ 2 + 1) + 2 * z' := by rw [hrR, one_mul]
+        _ = R * (2 * z' * w') + 2 * z' := by rw [hwz]; ring
+        _ = 2 * z' * (1 + R * w') := by ring
+    have hdiff : (R + w') ^ 2 - (1 - R * w') ^ 2 = 2 * (1 + R * w') * (R - w') := by
+      have hf1 : (R + w') - (1 - R * w') = s * (1 + R * w') := by
+        linear_combination hRsub + w' * hRadd
+      have hf2 : (R + w') + (1 - R * w') = s * (R - w') := by
+        linear_combination hRadd - w' * hRsub
+      calc
+        (R + w') ^ 2 - (1 - R * w') ^ 2
+            = ((R + w') - (1 - R * w')) * ((R + w') + (1 - R * w')) := by ring
+        _ = (s * (1 + R * w')) * (s * (R - w')) := by rw [hf1, hf2]
+        _ = s ^ 2 * (1 + R * w') * (R - w') := by ring
+        _ = 2 * (1 + R * w') * (R - w') := by rw [hs2]
+    have hsq_factor : (-2 * (R + w') * z' * (z' - 1)) ^ 2 - ((z' - 1) ^ 3) ^ 2 =
+        8 * z' ^ 2 * (z' - 1) ^ 2 * (1 + R * w') * (R - w') := by
+      calc
+        (-2 * (R + w') * z' * (z' - 1)) ^ 2 - ((z' - 1) ^ 3) ^ 2
+            = (z' - 1) ^ 2 * (4 * (R + w') ^ 2 * z' ^ 2 - ((z' - 1) ^ 2) ^ 2) := by ring
+        _ = (z' - 1) ^ 2 * (4 * (R + w') ^ 2 * z' ^ 2 - (-2 * z' * (1 - R * w')) ^ 2) := by
+              rw [hz_minus]
+        _ = 4 * z' ^ 2 * (z' - 1) ^ 2 * ((R + w') ^ 2 - (1 - R * w') ^ 2) := by ring
+        _ = 4 * z' ^ 2 * (z' - 1) ^ 2 * (2 * (1 + R * w') * (R - w')) := by rw [hdiff]
+        _ = 8 * z' ^ 2 * (z' - 1) ^ 2 * (1 + R * w') * (R - w') := by ring
+    calc
+      (2 * s * Complex.I * z' * (z' + 1) * S) ^ 2 * (z' - 1) ^ 3
+          = 4 * s ^ 2 * (-1) * z' ^ 2 * (z' + 1) ^ 2 * S ^ 2 * (z' - 1) ^ 3 := by
+              rw [mul_pow, mul_pow, mul_pow, mul_pow, mul_pow, Complex.I_sq]
+              ring
+      _ = -8 * z' ^ 2 * (2 * z' * (1 + R * w')) * (R ^ 2 - w' ^ 2) * (z' - 1) ^ 3 := by
+            rw [hs2, hz_plus, hS2]
+            ring
+      _ = (-2 * (R + w') * z' * (z' - 1)) *
+            (8 * z' ^ 2 * (z' - 1) ^ 2 * (1 + R * w') * (R - w')) := by ring
+      _ = (-2 * (R + w') * z' * (z' - 1)) *
+            ((-2 * (R + w') * z' * (z' - 1)) ^ 2 - ((z' - 1) ^ 3) ^ 2) := by
+            rw [← hsq_factor]
+      _ = (-2 * (R + w') * z' * (z' - 1)) ^ 3 -
+            (-2 * (R + w') * z' * (z' - 1)) * ((z' - 1) ^ 3) ^ 2 := by ring
+
+lemma ge_outToProj_eq_inv {z' : ℂ} (hz' : z' ≠ 0) (hz1 : z' ≠ 1) :
+    let w' : ℂ := (ge_r / 2 : ℂ) * (z' + z'⁻¹)
+    let Y' : ℂ := (ge_r / 2 : ℂ) * (z' - z'⁻¹) * (Complex.I * ge_rhpSqrt ((ge_R : ℂ) ^ 2 - w' ^ 2))
+    ge_outToProj z' =
+      projPt ![((ge_R : ℂ) + w') * (1 - (ge_R : ℂ) * w'),
+        (Real.sqrt 2 : ℂ) * (ge_R : ℂ) * Y', (1 - (ge_R : ℂ) * w') ^ 2] := by
+  intro w' Y'
+  let c : ℂ := (z' - 1) / (4 * z' ^ 2)
+  have hc : c ≠ 0 := div_ne_zero (sub_ne_zero.2 hz1) (mul_ne_zero (by norm_num) (pow_ne_zero 2 hz'))
+  dsimp only [ge_outToProj]
+  rw [← ret_projPt_smul hc]
+  congr 1
+  have hrR : (ge_r : ℂ) * (ge_R : ℂ) = 1 := ge_r_mul_R_c
+  funext i
+  fin_cases i
+  · simp [Pi.smul_apply, smul_eq_mul]
+    dsimp only [c, w']
+    field_simp [hz']
+    rw [show (ge_R : ℂ) * (ge_r : ℂ) = 1 by rw [mul_comm, hrR]]
+    ring
+  · simp [Pi.smul_apply, smul_eq_mul]
+    dsimp only [c, Y']
+    have hmul : (Real.sqrt 2 : ℂ) * (ge_R : ℂ) * ((ge_r / 2 : ℂ) * (z' - z'⁻¹)) =
+        (Real.sqrt 2 : ℂ) / 2 * (z' - z'⁻¹) := by
+      calc
+        (Real.sqrt 2 : ℂ) * (ge_R : ℂ) * ((ge_r / 2 : ℂ) * (z' - z'⁻¹))
+            = (Real.sqrt 2 : ℂ) / 2 * ((ge_r : ℂ) * (ge_R : ℂ)) * (z' - z'⁻¹) := by ring
+        _ = (Real.sqrt 2 : ℂ) / 2 * (z' - z'⁻¹) := by rw [hrR, mul_one]
+    have hlhs : (Real.sqrt 2 : ℂ) * (ge_R : ℂ) *
+        ((ge_r / 2 : ℂ) * (z' - z'⁻¹) *
+          (Complex.I * ge_rhpSqrt ((ge_R : ℂ) ^ 2 - ((ge_r / 2 : ℂ) * (z' + z'⁻¹)) ^ 2))) =
+        (Real.sqrt 2 : ℂ) / 2 * (z' - z'⁻¹) *
+          (Complex.I * ge_rhpSqrt ((ge_R : ℂ) ^ 2 - ((ge_r / 2 : ℂ) * (z' + z'⁻¹)) ^ 2)) := by
+      rw [← mul_assoc, hmul]
+    rw [hlhs]
+    field_simp [hz']
+    ring
+  · simp [Pi.smul_apply, smul_eq_mul]
+    dsimp only [c, w']
+    field_simp [hz']
+    rw [show (ge_R : ℂ) * (ge_r : ℂ) = 1 by rw [mul_comm, hrR]]
+    ring
+
+lemma ge_outToProj_eq_quartic {z' : ℂ} (hz' : z' ≠ 0) (hz1 : z' ≠ 1)
+    (hw' : (ge_r / 2 : ℂ) * (z' + z'⁻¹) ≠ 0) :
+    let w' : ℂ := (ge_r / 2 : ℂ) * (z' + z'⁻¹)
+    let Y' : ℂ := (ge_r / 2 : ℂ) * (z' - z'⁻¹) * (Complex.I * ge_rhpSqrt ((ge_R : ℂ) ^ 2 - w' ^ 2))
+    ge_outToProj z' = ge_quarticToProj w'⁻¹ (Y' / w' ^ 2) := by
+  intro w' Y'
+  rw [ge_outToProj_eq_inv hz' hz1]
+  show projPt ![((ge_R : ℂ) + w') * (1 - (ge_R : ℂ) * w'),
+    (Real.sqrt 2 : ℂ) * (ge_R : ℂ) * Y', (1 - (ge_R : ℂ) * w') ^ 2] = _
+  unfold ge_quarticToProj
+  have hw2 : w' ^ 2 ≠ 0 := pow_ne_zero 2 hw'
+  rw [← ret_projPt_smul hw2 (![((ge_R : ℂ) * w'⁻¹ + 1) * (w'⁻¹ - (ge_R : ℂ)),
+    (Real.sqrt 2 : ℂ) * (ge_R : ℂ) * (Y' / w' ^ 2), (w'⁻¹ - (ge_R : ℂ)) ^ 2])]
+  congr 1
+  clear_value w' Y'
+  refine ge_vec3_ext ?_ ?_ ?_
+  · have hw0 : w' ≠ 0 := fun h => hw2 (by rw [h]; ring)
+    show ((ge_R : ℂ) + w') * (1 - (ge_R : ℂ) * w') =
+      w' ^ 2 * (((ge_R : ℂ) * w'⁻¹ + 1) * (w'⁻¹ - (ge_R : ℂ)))
+    field_simp
+  · have hw0 : w' ≠ 0 := fun h => hw2 (by rw [h]; ring)
+    show (Real.sqrt 2 : ℂ) * (ge_R : ℂ) * Y' = w' ^ 2 * ((Real.sqrt 2 : ℂ) * (ge_R : ℂ) * (Y' / w' ^ 2))
+    field_simp
+  · have hw0 : w' ≠ 0 := fun h => hw2 (by rw [h]; ring)
+    show (1 - (ge_R : ℂ) * w') ^ 2 = w' ^ 2 * (w'⁻¹ - (ge_R : ℂ)) ^ 2
+    field_simp
+
+lemma ge_projPt_coords_of_z2_ne_zero {v : Fin 3 → ℂ} (hv2 : v 2 ≠ 0) :
+    projPt v (2, 2) ≠ 0 ∧
+      projPt v (0, 2) / projPt v (2, 2) = v 0 / v 2 ∧
+      projPt v (1, 2) / projPt v (2, 2) = v 1 / v 2 ∧
+      projPt v = projPt ![v 0 / v 2, v 1 / v 2, 1] := by
+  have hvne : v ≠ 0 := fun h => hv2 (congrFun h 2)
+  have hden : (∑ j : Fin 3, v j * star (v j)) ≠ 0 := by
+    intro h0
+    have htr := hTr_projPt hvne
+    simp only [hTr, projPt, h0, div_zero, Finset.sum_const_zero] at htr
+    exact one_ne_zero htr.symm
+  have hsv2 : star (v 2) ≠ 0 := star_ne_zero.2 hv2
+  have hp22 : projPt v (2, 2) ≠ 0 := by
+    simp only [projPt]
+    exact div_ne_zero (mul_ne_zero hv2 hsv2) hden
+  refine ⟨hp22, ?_, ?_, ?_⟩
+  · simp only [projPt]
+    field_simp [hden, hv2, hsv2]
+  · simp only [projPt]
+    field_simp [hden, hv2, hsv2]
+  · rw [← ret_projPt_smul (inv_ne_zero hv2)]
+    congr 1
+    funext i
+    fin_cases i
+    · simp [div_eq_mul_inv, mul_comm]
+    · simp [div_eq_mul_inv, mul_comm]
+    · simp [inv_mul_cancel₀ hv2]
+
+lemma ge_quarticToProj_eq_xy {x y : ℂ} (hx : x ≠ (ge_R : ℂ)) :
+    let w : ℂ := ((ge_R : ℂ) * x + 1) / (x - (ge_R : ℂ))
+    let Y : ℂ := 4 * (Real.sqrt 2 : ℂ) * (ge_R : ℂ) * y / (x - (ge_R : ℂ)) ^ 2
+    ge_quarticToProj w Y = projPt ![x, y, 1] := by
+  intro w Y
+  have hden : x - (ge_R : ℂ) ≠ 0 := sub_ne_zero.2 hx
+  have hR1 : (ge_R : ℂ) ^ 2 + 1 = 2 * (Real.sqrt 2 : ℂ) * (ge_R : ℂ) := ge_R_sq_add_one_c
+  have hwR : w - (ge_R : ℂ) = 2 * (Real.sqrt 2 : ℂ) * (ge_R : ℂ) / (x - (ge_R : ℂ)) := by
+    dsimp only [w]
+    field_simp [hden]
+    linear_combination hR1
+  have hRw1 : (ge_R : ℂ) * w + 1 = 2 * (Real.sqrt 2 : ℂ) * (ge_R : ℂ) * x / (x - (ge_R : ℂ)) := by
+    dsimp only [w]
+    field_simp [hden]
+    linear_combination x * hR1
+  have hwR_ne : w - (ge_R : ℂ) ≠ 0 := by
+    rw [hwR]
+    refine div_ne_zero (mul_ne_zero (mul_ne_zero (by norm_num) ?_) ?_) hden
+    · exact Complex.ofReal_ne_zero.2 (Real.sqrt_pos.2 (by norm_num : (0 : ℝ) < 2)).ne'
+    · exact Complex.ofReal_ne_zero.2 ge_R_pos.ne'
+  unfold ge_quarticToProj
+  rw [← ret_projPt_smul (pow_ne_zero 2 hwR_ne) ![x, y, 1]]
+  congr 1
+  refine ge_vec3_ext ?_ ?_ ?_
+  · show ((ge_R : ℂ) * w + 1) * (w - (ge_R : ℂ)) = (w - (ge_R : ℂ)) ^ 2 * x
+    rw [hwR, hRw1]
+    field_simp
+  · show (Real.sqrt 2 : ℂ) * (ge_R : ℂ) * Y = (w - (ge_R : ℂ)) ^ 2 * y
+    rw [hwR]
+    simp only [Y]
+    field_simp
+    ring
+  · show (w - (ge_R : ℂ)) ^ 2 = (w - (ge_R : ℂ)) ^ 2 * 1
+    ring
+
+lemma ge_invProj_eq_xy {x y : ℂ} (hx : (ge_R : ℂ) * x + 1 ≠ 0) :
+    let w' : ℂ := (x - (ge_R : ℂ)) / ((ge_R : ℂ) * x + 1)
+    let Y' : ℂ := 4 * (Real.sqrt 2 : ℂ) * (ge_R : ℂ) * y / ((ge_R : ℂ) * x + 1) ^ 2
+    projPt ![((ge_R : ℂ) + w') * (1 - (ge_R : ℂ) * w'),
+      (Real.sqrt 2 : ℂ) * (ge_R : ℂ) * Y', (1 - (ge_R : ℂ) * w') ^ 2] = projPt ![x, y, 1] := by
+  intro w' Y'
+  have hR1 : (ge_R : ℂ) ^ 2 + 1 = 2 * (Real.sqrt 2 : ℂ) * (ge_R : ℂ) := ge_R_sq_add_one_c
+  have h1Rw : 1 - (ge_R : ℂ) * w' = 2 * (Real.sqrt 2 : ℂ) * (ge_R : ℂ) / ((ge_R : ℂ) * x + 1) := by
+    dsimp only [w']
+    field_simp [hx]
+    linear_combination hR1
+  have hRw : (ge_R : ℂ) + w' = 2 * (Real.sqrt 2 : ℂ) * (ge_R : ℂ) * x / ((ge_R : ℂ) * x + 1) := by
+    dsimp only [w']
+    field_simp [hx]
+    linear_combination x * hR1
+  have h1Rw_ne : 1 - (ge_R : ℂ) * w' ≠ 0 := by
+    rw [h1Rw]
+    refine div_ne_zero (mul_ne_zero (mul_ne_zero (by norm_num) ?_) ?_) hx
+    · exact Complex.ofReal_ne_zero.2 (Real.sqrt_pos.2 (by norm_num : (0 : ℝ) < 2)).ne'
+    · exact Complex.ofReal_ne_zero.2 ge_R_pos.ne'
+  rw [← ret_projPt_smul (pow_ne_zero 2 h1Rw_ne) ![x, y, 1]]
+  congr 1
+  refine ge_vec3_ext ?_ ?_ ?_
+  · show ((ge_R : ℂ) + w') * (1 - (ge_R : ℂ) * w') = (1 - (ge_R : ℂ) * w') ^ 2 * x
+    rw [h1Rw, hRw]
+    field_simp
+  · show (Real.sqrt 2 : ℂ) * (ge_R : ℂ) * Y' = (1 - (ge_R : ℂ) * w') ^ 2 * y
+    rw [h1Rw]
+    simp only [Y']
+    field_simp
+    ring
+  · show (1 - (ge_R : ℂ) * w') ^ 2 = (1 - (ge_R : ℂ) * w') ^ 2 * 1
+    ring
+
+lemma ge_recover_wY_from_quartic {w Y : ℂ} (hw : w ≠ (ge_R : ℂ)) :
+    let P := ge_quarticToProj w Y
+    P (2, 2) ≠ 0 ∧
+      P (0, 2) / P (2, 2) ≠ (ge_R : ℂ) ∧
+      ((ge_R : ℂ) * (P (0, 2) / P (2, 2)) + 1) / (P (0, 2) / P (2, 2) - (ge_R : ℂ)) = w ∧
+      4 * (Real.sqrt 2 : ℂ) * (ge_R : ℂ) * (P (1, 2) / P (2, 2)) /
+        (P (0, 2) / P (2, 2) - (ge_R : ℂ)) ^ 2 = Y := by
+  intro P
+  have hv2 : (w - (ge_R : ℂ)) ^ 2 ≠ 0 := pow_ne_zero 2 (sub_ne_zero.2 hw)
+  obtain ⟨hp22, hx, hy, _⟩ := ge_projPt_coords_of_z2_ne_zero
+    (v := ![((ge_R : ℂ) * w + 1) * (w - (ge_R : ℂ)), (Real.sqrt 2 : ℂ) * (ge_R : ℂ) * Y,
+      (w - (ge_R : ℂ)) ^ 2]) hv2
+  change P (2, 2) ≠ 0 at hp22
+  have hx' : P (0, 2) / P (2, 2) = ((ge_R : ℂ) * w + 1) / (w - (ge_R : ℂ)) := by
+    have h1 : P (0, 2) / P (2, 2) = ((ge_R : ℂ) * w + 1) * (w - (ge_R : ℂ)) / (w - (ge_R : ℂ)) ^ 2 :=
+      by simpa [P, ge_quarticToProj] using hx
+    rw [h1]
+    field_simp [sub_ne_zero.2 hw]
+  have hy' : P (1, 2) / P (2, 2) = (Real.sqrt 2 : ℂ) * (ge_R : ℂ) * Y / (w - (ge_R : ℂ)) ^ 2 := by
+    simpa [P, ge_quarticToProj] using hy
+  have hR1 : (ge_R : ℂ) ^ 2 + 1 = 2 * (Real.sqrt 2 : ℂ) * (ge_R : ℂ) := ge_R_sq_add_one_c
+  have hne_den : P (0, 2) / P (2, 2) - (ge_R : ℂ) ≠ 0 := by
+    rw [hx']
+    have hcalc : ((ge_R : ℂ) * w + 1) / (w - (ge_R : ℂ)) - (ge_R : ℂ) =
+        2 * (Real.sqrt 2 : ℂ) * (ge_R : ℂ) / (w - (ge_R : ℂ)) := by
+      field_simp [sub_ne_zero.2 hw]
+      linear_combination hR1
+    rw [hcalc]
+    refine div_ne_zero (mul_ne_zero (mul_ne_zero (by norm_num) ?_) ?_) (sub_ne_zero.2 hw)
+    · exact Complex.ofReal_ne_zero.2 (Real.sqrt_pos.2 (by norm_num : (0 : ℝ) < 2)).ne'
+    · exact Complex.ofReal_ne_zero.2 ge_R_pos.ne'
+  have hRne : (ge_R : ℂ) ≠ 0 := Complex.ofReal_ne_zero.2 ge_R_pos.ne'
+  have hsne : (Real.sqrt 2 : ℂ) ≠ 0 :=
+    Complex.ofReal_ne_zero.2 (Real.sqrt_pos.2 (by norm_num : (0 : ℝ) < 2)).ne'
+  refine ⟨hp22, sub_ne_zero.1 hne_den, ?_, ?_⟩
+  · rw [hx']
+    have hsub : ((ge_R : ℂ) * w + 1) / (w - (ge_R : ℂ)) - (ge_R : ℂ) =
+        2 * (Real.sqrt 2 : ℂ) * (ge_R : ℂ) / (w - (ge_R : ℂ)) := by
+      field_simp [sub_ne_zero.2 hw]
+      linear_combination hR1
+    rw [hsub]
+    field_simp [sub_ne_zero.2 hw, hRne, hsne]
+    linear_combination w * hR1
+  · rw [hx', hy']
+    have hsub : ((ge_R : ℂ) * w + 1) / (w - (ge_R : ℂ)) - (ge_R : ℂ) =
+        2 * (Real.sqrt 2 : ℂ) * (ge_R : ℂ) / (w - (ge_R : ℂ)) := by
+      field_simp [sub_ne_zero.2 hw]
+      linear_combination hR1
+    rw [hsub]
+    field_simp [sub_ne_zero.2 hw, hRne, hsne]
+    ring
+
+lemma ge_recover_wY_from_out {z' : ℂ} (hz' : z' ≠ 0) (hz1 : z' ≠ 1) :
+    let w' : ℂ := (ge_r / 2 : ℂ) * (z' + z'⁻¹)
+    let Y' : ℂ := (ge_r / 2 : ℂ) * (z' - z'⁻¹) * (Complex.I * ge_rhpSqrt ((ge_R : ℂ) ^ 2 - w' ^ 2))
+    let P := ge_outToProj z'
+    P (2, 2) ≠ 0 ∧
+      (ge_R : ℂ) * (P (0, 2) / P (2, 2)) + 1 ≠ 0 ∧
+      (P (0, 2) / P (2, 2) - (ge_R : ℂ)) / ((ge_R : ℂ) * (P (0, 2) / P (2, 2)) + 1) = w' ∧
+      4 * (Real.sqrt 2 : ℂ) * (ge_R : ℂ) * (P (1, 2) / P (2, 2)) /
+        ((ge_R : ℂ) * (P (0, 2) / P (2, 2)) + 1) ^ 2 = Y' := by
+  intro w' Y' P
+  have hrR : (ge_r : ℂ) * (ge_R : ℂ) = 1 := ge_r_mul_R_c
+  have h1Rw_ne : 1 - (ge_R : ℂ) * w' ≠ 0 := by
+    intro h0
+    have hcalc : -2 * z' * (1 - (ge_R : ℂ) * w') = (z' - 1) ^ 2 := by
+      dsimp only [w']
+      field_simp [hz']
+      rw [show (ge_R : ℂ) * (ge_r : ℂ) = 1 by rw [mul_comm, hrR]]
+      ring
+    rw [h0, mul_zero] at hcalc
+    exact hz1 (sub_eq_zero.1 (eq_zero_of_pow_eq_zero hcalc.symm))
+  have hPeq : P = projPt ![((ge_R : ℂ) + w') * (1 - (ge_R : ℂ) * w'),
+      (Real.sqrt 2 : ℂ) * (ge_R : ℂ) * Y', (1 - (ge_R : ℂ) * w') ^ 2] :=
+    ge_outToProj_eq_inv hz' hz1
+  obtain ⟨hp22, hx, hy, _⟩ := ge_projPt_coords_of_z2_ne_zero
+    (v := ![((ge_R : ℂ) + w') * (1 - (ge_R : ℂ) * w'),
+      (Real.sqrt 2 : ℂ) * (ge_R : ℂ) * Y', (1 - (ge_R : ℂ) * w') ^ 2])
+    (pow_ne_zero 2 h1Rw_ne)
+  rw [← hPeq] at hp22 hx hy
+  have hx' : P (0, 2) / P (2, 2) = ((ge_R : ℂ) + w') / (1 - (ge_R : ℂ) * w') := by
+    have h1 : P (0, 2) / P (2, 2) =
+        ((ge_R : ℂ) + w') * (1 - (ge_R : ℂ) * w') / (1 - (ge_R : ℂ) * w') ^ 2 := by
+      simpa using hx
+    rw [h1]; field_simp [h1Rw_ne]
+  have hy' : P (1, 2) / P (2, 2) = (Real.sqrt 2 : ℂ) * (ge_R : ℂ) * Y' / (1 - (ge_R : ℂ) * w') ^ 2 := by
+    simpa using hy
+  have hR1 : (ge_R : ℂ) ^ 2 + 1 = 2 * (Real.sqrt 2 : ℂ) * (ge_R : ℂ) := ge_R_sq_add_one_c
+  have hden_ne : (ge_R : ℂ) * (P (0, 2) / P (2, 2)) + 1 ≠ 0 := by
+    rw [hx']
+    have hcalc : (ge_R : ℂ) * (((ge_R : ℂ) + w') / (1 - (ge_R : ℂ) * w')) + 1 =
+        2 * (Real.sqrt 2 : ℂ) * (ge_R : ℂ) / (1 - (ge_R : ℂ) * w') := by
+      field_simp [h1Rw_ne]
+      linear_combination hR1
+    rw [hcalc]
+    refine div_ne_zero (mul_ne_zero (mul_ne_zero (by norm_num) ?_) ?_) h1Rw_ne
+    · exact Complex.ofReal_ne_zero.2 (Real.sqrt_pos.2 (by norm_num : (0 : ℝ) < 2)).ne'
+    · exact Complex.ofReal_ne_zero.2 ge_R_pos.ne'
+  have hRne : (ge_R : ℂ) ≠ 0 := Complex.ofReal_ne_zero.2 ge_R_pos.ne'
+  have hsne : (Real.sqrt 2 : ℂ) ≠ 0 :=
+    Complex.ofReal_ne_zero.2 (Real.sqrt_pos.2 (by norm_num : (0 : ℝ) < 2)).ne'
+  refine ⟨hp22, hden_ne, ?_, ?_⟩
+  · rw [hx']
+    have hcalc : (ge_R : ℂ) * (((ge_R : ℂ) + w') / (1 - (ge_R : ℂ) * w')) + 1 =
+        2 * (Real.sqrt 2 : ℂ) * (ge_R : ℂ) / (1 - (ge_R : ℂ) * w') := by
+      field_simp [h1Rw_ne]
+      linear_combination hR1
+    rw [hcalc]
+    field_simp [h1Rw_ne, hRne, hsne]
+    linear_combination w' * hR1
+  · rw [hx', hy']
+    have hcalc : (ge_R : ℂ) * (((ge_R : ℂ) + w') / (1 - (ge_R : ℂ) * w')) + 1 =
+        2 * (Real.sqrt 2 : ℂ) * (ge_R : ℂ) / (1 - (ge_R : ℂ) * w') := by
+      field_simp [h1Rw_ne]
+      linear_combination hR1
+    rw [hcalc]
+    field_simp [h1Rw_ne, hRne, hsne]
+    ring
+
+/-! ### 5. Four-cylinder forward map `gaussE_phi : segreT2 → gaussE` -/
+
+noncomputable def ge_annulusY (w : ℂ) : ℂ :=
+  Complex.I * (ge_R : ℂ) * w *
+    ge_rhpSqrt (1 - (ge_r : ℂ) ^ 2 / w ^ 2) * ge_rhpSqrt (1 - w ^ 2 / (ge_R : ℂ) ^ 2)
+
+noncomputable def ge_q1 (p : Fin 2 → ℂ) : HSpace 2 :=
+  let t : ℝ := (p 1).im
+  let ρ : ℝ := (1 - t) * ge_e0⁻¹ + t * ge_e0
+  let z : ℂ := (ρ : ℂ) * p 0
+  let w : ℂ := (ge_r / 2 : ℂ) * (z + z⁻¹)
+  let uv : ℂ := (ge_r / 2 : ℂ) * (z - z⁻¹)
+  let Y : ℂ := uv * (Complex.I * ge_rhpSqrt ((ge_R : ℂ) ^ 2 - w ^ 2))
+  ge_quarticToProj w Y
+
+noncomputable def ge_q2 (p : Fin 2 → ℂ) : HSpace 2 :=
+  let t : ℝ := -(p 1).re
+  let z0 : ℂ := ge_zbnd (p 0)
+  let lam : ℝ := (1 - t) + t / Complex.normSq z0
+  let w : ℂ := (lam : ℂ) * z0
+  ge_quarticToProj w (ge_annulusY w)
+
+noncomputable def ge_q3 (p : Fin 2 → ℂ) : HSpace 2 :=
+  let t : ℝ := -(p 1).im
+  let ρ' : ℝ := (1 - t) * ge_e0 + t * ge_e0⁻¹
+  let z' : ℂ := (ρ' : ℂ) * star (p 0)
+  ge_outToProj z'
+
+noncomputable def ge_q4 (p : Fin 2 → ℂ) : HSpace 2 :=
+  let t : ℝ := (p 1).re
+  let z0 : ℂ := ge_zbnd (p 0)
+  let lam : ℝ := (1 - t) / Complex.normSq z0 + t
+  let w : ℂ := (lam : ℂ) * star z0
+  ge_quarticToProj w (-ge_annulusY w)
+
+noncomputable def gaussE_phi (p : Fin 2 → ℂ) : HSpace 2 :=
+  if 0 ≤ (p 1).im then
+    if 0 ≤ (p 1).re then ge_q1 p else ge_q2 p
+  else
+    if (p 1).re ≤ 0 then ge_q3 p else ge_q4 p
+
+lemma ge_annulus_bounds {u : ℂ} (hu : ‖u‖ = 1) {t : ℝ} (ht0 : 0 ≤ t) (ht1 : t ≤ 1) :
+    let z0 := ge_zbnd u
+    let w : ℂ := (((1 - t) + t / Complex.normSq z0 : ℝ) : ℂ) * z0
+    ge_ellB ≤ ‖z0‖ ∧ ‖z0‖ ≤ 3 / 4 ∧
+      ge_ellB ≤ ‖w‖ ∧ ‖w‖ ≤ ‖z0‖⁻¹ ∧ ‖w‖ ≤ ge_ellB⁻¹ ∧
+      ‖w‖ < ge_R ∧ w ≠ 0 ∧
+      0 < (1 - (ge_r : ℂ) ^ 2 / w ^ 2).re ∧
+      0 < (1 - w ^ 2 / (ge_R : ℂ) ^ 2).re ∧
+      (ge_annulusY w) ^ 2 = (w ^ 2 - (ge_r : ℂ) ^ 2) * (w ^ 2 - (ge_R : ℂ) ^ 2) := by
+  intro z0 w
+  obtain ⟨hzB, hzA⟩ := ge_norm_bounds_of_Q_eq_one (ge_Q_zbnd hu)
+  have hzpos : 0 < ‖z0‖ := lt_of_lt_of_le ge_ellB_pos hzB
+  have hns : Complex.normSq z0 = ‖z0‖ ^ 2 := Complex.normSq_eq_norm_sq z0
+  have hinv_ge : 1 ≤ (Complex.normSq z0)⁻¹ := by
+    rw [hns]
+    have hlt1 : ‖z0‖ ^ 2 ≤ (3 / 4) ^ 2 := by nlinarith
+    have hpos2 : 0 < ‖z0‖ ^ 2 := sq_pos_of_pos hzpos
+    rw [one_le_inv₀ hpos2]
+    linarith
+  set lam : ℝ := (1 - t) + t / Complex.normSq z0
+  have hlam1 : 1 ≤ lam := by
+    dsimp only [lam]
+    rw [div_eq_mul_inv]
+    nlinarith
+  have hlam2 : lam ≤ (Complex.normSq z0)⁻¹ := by
+    dsimp only [lam]
+    have hle : (1 - t) * 1 ≤ (1 - t) * (Complex.normSq z0)⁻¹ :=
+      mul_le_mul_of_nonneg_left hinv_ge (by linarith)
+    rw [div_eq_mul_inv]
+    linarith
+  have hnw : ‖w‖ = lam * ‖z0‖ := by
+    dsimp only [w]
+    rw [norm_mul, Complex.norm_real, Real.norm_eq_abs, abs_of_pos (by linarith : 0 < lam)]
+  have hwB : ge_ellB ≤ ‖w‖ := by
+    rw [hnw]
+    nlinarith [ge_ellB_pos]
+  have hw_inv : ‖w‖ ≤ ‖z0‖⁻¹ := by
+    rw [hnw]
+    have : lam * ‖z0‖ ≤ (Complex.normSq z0)⁻¹ * ‖z0‖ := mul_le_mul_of_nonneg_right hlam2 (norm_nonneg z0)
+    calc
+      lam * ‖z0‖ ≤ (Complex.normSq z0)⁻¹ * ‖z0‖ := this
+      _ = ‖z0‖⁻¹ := by rw [hns]; field_simp [hzpos.ne']
+  have hw_Binv : ‖w‖ ≤ ge_ellB⁻¹ :=
+    hw_inv.trans ((inv_le_inv₀ hzpos ge_ellB_pos).2 hzB)
+  have hwR : ‖w‖ < ge_R := lt_of_le_of_lt hw_Binv ge_ellB_inv_lt_R
+  have hw0 : w ≠ 0 := by
+    intro h0
+    rw [h0, norm_zero] at hwB
+    linarith [ge_ellB_pos]
+  have hre1 : 0 < (1 - (ge_r : ℂ) ^ 2 / w ^ 2).re := by
+    refine ge_re_pos_of_norm_lt_one ?_
+    rw [norm_div, norm_pow, norm_pow, Complex.norm_real, Real.norm_eq_abs, abs_of_pos ge_r_pos]
+    have hwpos : 0 < ‖w‖ := lt_of_lt_of_le ge_ellB_pos hwB
+    rw [div_lt_one (sq_pos_of_pos hwpos)]
+    have h1 : ge_r < ‖w‖ := lt_of_lt_of_le ge_ellB_gt_r hwB
+    nlinarith [ge_r_pos]
+  have hre2 : 0 < (1 - w ^ 2 / (ge_R : ℂ) ^ 2).re := by
+    refine ge_re_pos_of_norm_lt_one ?_
+    rw [norm_div, norm_pow, norm_pow, Complex.norm_real, Real.norm_eq_abs, abs_of_pos ge_R_pos]
+    rw [div_lt_one (sq_pos_of_pos ge_R_pos)]
+    nlinarith [norm_nonneg w]
+  have hY2 : (ge_annulusY w) ^ 2 = (w ^ 2 - (ge_r : ℂ) ^ 2) * (w ^ 2 - (ge_R : ℂ) ^ 2) := by
+    unfold ge_annulusY
+    calc
+      (Complex.I * (ge_R : ℂ) * w * ge_rhpSqrt (1 - (ge_r : ℂ) ^ 2 / w ^ 2) *
+          ge_rhpSqrt (1 - w ^ 2 / (ge_R : ℂ) ^ 2)) ^ 2
+          = Complex.I ^ 2 * (ge_R : ℂ) ^ 2 * w ^ 2 *
+              (ge_rhpSqrt (1 - (ge_r : ℂ) ^ 2 / w ^ 2)) ^ 2 *
+              (ge_rhpSqrt (1 - w ^ 2 / (ge_R : ℂ) ^ 2)) ^ 2 := by ring
+      _ = (-1) * (ge_R : ℂ) ^ 2 * w ^ 2 * (1 - (ge_r : ℂ) ^ 2 / w ^ 2) *
+            (1 - w ^ 2 / (ge_R : ℂ) ^ 2) := by
+            rw [Complex.I_sq, ge_rhpSqrt_sq hre1, ge_rhpSqrt_sq hre2]
+      _ = (w ^ 2 - (ge_r : ℂ) ^ 2) * (w ^ 2 - (ge_R : ℂ) ^ 2) := by
+            have hRne : (ge_R : ℂ) ≠ 0 := by exact_mod_cast ge_R_pos.ne'
+            field_simp [hw0, hRne]
+            ring
+  exact ⟨hzB, hzA, hwB, hw_inv, hw_Binv, hwR, hw0, hre1, hre2, hY2⟩
+
+lemma ge_in_bounds {u : ℂ} (hu : ‖u‖ = 1) {ρ : ℝ} (hρ1 : ge_e0⁻¹ ≤ ρ) (hρ2 : ρ ≤ ge_e0) :
+    let z : ℂ := (ρ : ℂ) * u
+    let w : ℂ := (ge_r / 2 : ℂ) * (z + z⁻¹)
+    let uv : ℂ := (ge_r / 2 : ℂ) * (z - z⁻¹)
+    let Y : ℂ := uv * (Complex.I * ge_rhpSqrt ((ge_R : ℂ) ^ 2 - w ^ 2))
+    z ≠ 0 ∧ ‖z‖ = ρ ∧ ge_Q w ≤ 1 ∧ ‖w‖ ≤ 3 / 4 ∧ ‖w‖ < ge_R ∧
+      0 < ((ge_R : ℂ) ^ 2 - w ^ 2).re ∧
+      Y ^ 2 = (w ^ 2 - (ge_r : ℂ) ^ 2) * (w ^ 2 - (ge_R : ℂ) ^ 2) := by
+  intro z w uv Y
+  have hρpos : 0 < ρ := lt_of_lt_of_le ge_e0_inv_pos hρ1
+  have hu_ne : u ≠ 0 := by intro h; simp [h] at hu
+  have hz0 : z ≠ 0 := mul_ne_zero (Complex.ofReal_ne_zero.2 hρpos.ne') hu_ne
+  have hnz : ‖z‖ = ρ := by
+    dsimp only [z]
+    rw [norm_mul, Complex.norm_real, Real.norm_eq_abs, abs_of_pos hρpos, hu, mul_one]
+  have hstar : star u = u⁻¹ := ge_star_eq_inv hu
+  have hw_eq : w = (ge_r / 2 : ℂ) * ((ρ : ℂ) * u + ((ρ⁻¹ : ℝ) : ℂ) * star u) := by
+    dsimp only [w, z]
+    rw [hstar, mul_inv, Complex.ofReal_inv]
+  have hQw : ge_Q w ≤ 1 := by
+    rw [hw_eq]
+    exact (ge_Q_ellipse_iff hρpos hu).2 ⟨hρ1, hρ2⟩
+  have hnw : ‖w‖ ≤ 3 / 4 := ge_norm_le_of_Q_le_one hQw
+  have hwR : ‖w‖ < ge_R := lt_of_le_of_lt hnw (by linarith [ge_sqrt2_gt_one, show ge_R = Real.sqrt 2 + 1 from rfl])
+  have hre : 0 < ((ge_R : ℂ) ^ 2 - w ^ 2).re := ge_re_pos_R_sq_sub hwR
+  have huv2 : w ^ 2 - uv ^ 2 = (ge_r : ℂ) ^ 2 := by
+    dsimp only [w, uv]
+    field_simp [hz0]
+    ring
+  have hY2 : Y ^ 2 = (w ^ 2 - (ge_r : ℂ) ^ 2) * (w ^ 2 - (ge_R : ℂ) ^ 2) := by
+    have hS2 : (ge_rhpSqrt ((ge_R : ℂ) ^ 2 - w ^ 2)) ^ 2 = (ge_R : ℂ) ^ 2 - w ^ 2 :=
+      ge_rhpSqrt_sq hre
+    dsimp only [Y]
+    calc
+      (uv * (Complex.I * ge_rhpSqrt ((ge_R : ℂ) ^ 2 - w ^ 2))) ^ 2
+          = uv ^ 2 * (Complex.I ^ 2 * (ge_rhpSqrt ((ge_R : ℂ) ^ 2 - w ^ 2)) ^ 2) := by ring
+      _ = uv ^ 2 * (-1 * ((ge_R : ℂ) ^ 2 - w ^ 2)) := by rw [Complex.I_sq, hS2]
+      _ = (w ^ 2 - (ge_r : ℂ) ^ 2) * (w ^ 2 - (ge_R : ℂ) ^ 2) := by
+            linear_combination ((ge_R : ℂ) ^ 2 - w ^ 2) * huv2
+  exact ⟨hz0, hnz, hQw, hnw, hwR, hre, hY2⟩
+
+private lemma ge_re_pos_one_sub_r_div {w : ℂ} (hw : ge_ellB ≤ ‖w‖) :
+    0 < (1 - (ge_r : ℂ) ^ 2 / w ^ 2).re := by
+  refine ge_re_pos_of_norm_lt_one ?_
+  rw [norm_div, norm_pow, norm_pow, Complex.norm_real, Real.norm_eq_abs, abs_of_pos ge_r_pos,
+    div_lt_one (sq_pos_of_pos (lt_of_lt_of_le ge_ellB_pos hw))]
+  have h1 : ge_r < ‖w‖ := lt_of_lt_of_le ge_ellB_gt_r hw
+  nlinarith [ge_r_pos]
+
+private lemma ge_re_pos_one_sub_div_R {w : ℂ} (hw : ‖w‖ < ge_R) :
+    0 < (1 - w ^ 2 / (ge_R : ℂ) ^ 2).re := by
+  refine ge_re_pos_of_norm_lt_one ?_
+  rw [norm_div, norm_pow, norm_pow, Complex.norm_real, Real.norm_eq_abs, abs_of_pos ge_R_pos,
+    div_lt_one (sq_pos_of_pos ge_R_pos)]
+  nlinarith [norm_nonneg w]
+
+lemma ge_q1_eq_q2 {p : Fin 2 → ℂ} (hp : p ∈ segreT2) (hq : p 1 = Complex.I) :
+    ge_q1 p = ge_q2 p := by
+  have hu : ‖p 0‖ = 1 := hp 0
+  have he : 1 < ge_e0 := ge_e0_gt_one
+  obtain ⟨hwne, hre_uv, hsq_uv⟩ := ge_uv_div_w_re_pos he hu
+  set w := ge_zbnd (p 0)
+  set uv : ℂ := (ge_r / 2 : ℂ) * ((ge_e0 : ℂ) * p 0 - (ge_e0⁻¹ : ℂ) * star (p 0))
+  have hw_def : w = (ge_r / 2 : ℂ) * ((ge_e0 : ℂ) * p 0 + ((ge_e0⁻¹ : ℝ) : ℂ) * star (p 0)) := by
+    unfold w ge_zbnd; simp [Complex.ofReal_inv]
+  have hwB : ge_ellB ≤ ‖w‖ := (ge_norm_bounds_of_Q_eq_one (ge_Q_zbnd hu)).1
+  have hre1 : 0 < (1 - (ge_r : ℂ) ^ 2 / w ^ 2).re := ge_re_pos_one_sub_r_div hwB
+  have hsqrt1 : ge_rhpSqrt (1 - (ge_r : ℂ) ^ 2 / w ^ 2) = uv / w := by
+    have h1 := ge_rhpSqrt_unique (by rw [← hw_def]; exact hre1) hsq_uv hre_uv
+    rw [← hw_def, Complex.ofReal_inv] at h1
+    exact h1.symm
+  have hwR : ‖w‖ < ge_R := by
+    have hle := ge_norm_le_of_Q_le_one (ge_Q_zbnd hu).le
+    unfold ge_R
+    linarith [ge_sqrt2_gt_one]
+  have hR_pos : 0 < ge_R := ge_R_pos
+  have hre_Rdiv : 0 < (1 - w ^ 2 / (ge_R : ℂ) ^ 2).re := ge_re_pos_one_sub_div_R hwR
+  have hsqrt2 : (ge_R : ℂ) * ge_rhpSqrt (1 - w ^ 2 / (ge_R : ℂ) ^ 2) =
+      ge_rhpSqrt ((ge_R : ℂ) ^ 2 - w ^ 2) := by
+    rw [← ge_rhpSqrt_mul_real hR_pos hre_Rdiv]
+    congr 1
+    have hne : (ge_R : ℂ) ≠ 0 := Complex.ofReal_ne_zero.2 hR_pos.ne'
+    field_simp [hne]
+  have hY : uv * (Complex.I * ge_rhpSqrt ((ge_R : ℂ) ^ 2 - w ^ 2)) = ge_annulusY w := by
+    unfold ge_annulusY
+    rw [hsqrt1, ← hsqrt2]
+    have h1 : Complex.I * (ge_R : ℂ) * w * (uv / w) = uv * Complex.I * (ge_R : ℂ) := by
+      have hw0 : w ≠ 0 := by rw [hw_def]; exact hwne
+      rw [mul_div_assoc', div_eq_iff hw0]
+      ring
+    calc
+      uv * (Complex.I * ((ge_R : ℂ) * ge_rhpSqrt (1 - w ^ 2 / (ge_R : ℂ) ^ 2)))
+          = uv * Complex.I * (ge_R : ℂ) * ge_rhpSqrt (1 - w ^ 2 / (ge_R : ℂ) ^ 2) := by ring
+      _ = Complex.I * (ge_R : ℂ) * w * (uv / w) * ge_rhpSqrt (1 - w ^ 2 / (ge_R : ℂ) ^ 2) := by rw [h1]
+  have hstar : star (p 0) = (p 0)⁻¹ := ge_star_eq_inv hu
+  have hze : ((ge_e0 : ℂ) * p 0)⁻¹ = (ge_e0⁻¹ : ℂ) * star (p 0) := by
+    rw [hstar, mul_inv, mul_comm]
+  simp only [ge_q1, ge_q2, hq, Complex.I_im, Complex.I_re, sub_self, zero_mul, one_mul, zero_add,
+    neg_zero, zero_div, add_zero, sub_zero, Complex.ofReal_one]
+  change ge_quarticToProj ((ge_r / 2 : ℂ) * ((ge_e0 : ℂ) * p 0 + ((ge_e0 : ℂ) * p 0)⁻¹))
+      ((ge_r / 2 : ℂ) * ((ge_e0 : ℂ) * p 0 - ((ge_e0 : ℂ) * p 0)⁻¹) *
+        (Complex.I * ge_rhpSqrt ((ge_R : ℂ) ^ 2 -
+          ((ge_r / 2 : ℂ) * ((ge_e0 : ℂ) * p 0 + ((ge_e0 : ℂ) * p 0)⁻¹)) ^ 2))) =
+    ge_quarticToProj w (ge_annulusY w)
+  have hw_eq : (ge_r / 2 : ℂ) * ((ge_e0 : ℂ) * p 0 + ((ge_e0 : ℂ) * p 0)⁻¹) = w := by
+    rw [hze]; rfl
+  have huv_eq : (ge_r / 2 : ℂ) * ((ge_e0 : ℂ) * p 0 - ((ge_e0 : ℂ) * p 0)⁻¹) = uv := by
+    rw [hze]
+  rw [hw_eq, huv_eq, hY]
+
+lemma ge_q4_eq_q1 {p : Fin 2 → ℂ} (hp : p ∈ segreT2) (hq : p 1 = 1) :
+    ge_q4 p = ge_q1 p := by
+  have hu : ‖p 0‖ = 1 := hp 0
+  have hus : ‖star (p 0)‖ = 1 := by simpa [norm_star] using hu
+  obtain ⟨hwne, hre_uv, hsq_uv⟩ := ge_uv_div_w_re_pos ge_e0_gt_one hus
+  set w := star (ge_zbnd (p 0))
+  have hw_eq : w = (ge_r / 2 : ℂ) * ((ge_e0 : ℂ) * star (p 0) + ((ge_e0⁻¹ : ℝ) : ℂ) * star (star (p 0))) := by
+    dsimp only [w]; rw [← ge_zbnd_star]; unfold ge_zbnd; simp [Complex.ofReal_inv]
+  set uv' : ℂ := (ge_r / 2 : ℂ) * ((ge_e0 : ℂ) * star (p 0) - ((ge_e0⁻¹ : ℝ) : ℂ) * p 0)
+  have hwB : ge_ellB ≤ ‖w‖ := by
+    have hQw : ge_Q w = 1 := by rw [ge_Q_star]; exact ge_Q_zbnd hu
+    exact (ge_norm_bounds_of_Q_eq_one hQw).1
+  have hre1 : 0 < (1 - (ge_r : ℂ) ^ 2 / w ^ 2).re := ge_re_pos_one_sub_r_div hwB
+  have hsqrt1 : ge_rhpSqrt (1 - (ge_r : ℂ) ^ 2 / w ^ 2) = uv' / w := by
+    have h1 := ge_rhpSqrt_unique (by rw [← hw_eq]; exact hre1) hsq_uv hre_uv
+    rw [← hw_eq, star_star] at h1
+    exact h1.symm
+  have hwR : ‖w‖ < ge_R := by
+    have hQw : ge_Q w = 1 := by rw [ge_Q_star]; exact ge_Q_zbnd hu
+    have hle := ge_norm_le_of_Q_le_one hQw.le
+    unfold ge_R; linarith [ge_sqrt2_gt_one]
+  have hR_pos : 0 < ge_R := ge_R_pos
+  have hre_Rdiv : 0 < (1 - w ^ 2 / (ge_R : ℂ) ^ 2).re := ge_re_pos_one_sub_div_R hwR
+  have hsqrt2 : (ge_R : ℂ) * ge_rhpSqrt (1 - w ^ 2 / (ge_R : ℂ) ^ 2) =
+      ge_rhpSqrt ((ge_R : ℂ) ^ 2 - w ^ 2) := by
+    rw [← ge_rhpSqrt_mul_real hR_pos hre_Rdiv]
+    congr 1
+    have hne : (ge_R : ℂ) ≠ 0 := Complex.ofReal_ne_zero.2 hR_pos.ne'
+    field_simp [hne]
+  have hwne' : w ≠ 0 := by rw [hw_eq]; exact hwne
+  have hY : -ge_annulusY w = (-uv') * (Complex.I * ge_rhpSqrt ((ge_R : ℂ) ^ 2 - w ^ 2)) := by
+    unfold ge_annulusY
+    rw [hsqrt1, ← hsqrt2]
+    have h1 : Complex.I * (ge_R : ℂ) * w * (uv' / w) = uv' * Complex.I * (ge_R : ℂ) := by
+      field_simp [hwne']
+    calc
+      -(Complex.I * (ge_R : ℂ) * w * (uv' / w) * ge_rhpSqrt (1 - w ^ 2 / (ge_R : ℂ) ^ 2))
+          = -(uv' * Complex.I * (ge_R : ℂ) * ge_rhpSqrt (1 - w ^ 2 / (ge_R : ℂ) ^ 2)) := by rw [h1]
+      _ = (-uv') * (Complex.I * ((ge_R : ℂ) * ge_rhpSqrt (1 - w ^ 2 / (ge_R : ℂ) ^ 2))) := by ring
+  have hstar : star (p 0) = (p 0)⁻¹ := ge_star_eq_inv hu
+  have hlam1 : ((1 - (1 : ℝ) : ℝ) / Complex.normSq (ge_zbnd (p 0)) + 1 : ℝ) = 1 := by ring
+  unfold ge_q4 ge_q1
+  simp only [hq, Complex.one_re, Complex.one_im, Complex.ofReal_one, one_mul, sub_self,
+    zero_mul, add_zero, zero_div, zero_add, sub_zero]
+  have hw_in : (ge_r / 2 : ℂ) * (((ge_e0⁻¹ : ℝ) : ℂ) * p 0 + (((ge_e0⁻¹ : ℝ) : ℂ) * p 0)⁻¹) = w := by
+    rw [hw_eq, star_involutive, hstar, mul_inv, Complex.ofReal_inv, inv_inv]; ring
+  have huv_in : (ge_r / 2 : ℂ) * (((ge_e0⁻¹ : ℝ) : ℂ) * p 0 - (((ge_e0⁻¹ : ℝ) : ℂ) * p 0)⁻¹) = -uv' := by
+    dsimp only [uv']
+    rw [hstar, mul_inv, Complex.ofReal_inv, inv_inv]; ring
+  change ge_quarticToProj (star (ge_zbnd (p 0))) (-ge_annulusY (star (ge_zbnd (p 0)))) =
+    ge_quarticToProj ((ge_r / 2 : ℂ) * (((ge_e0⁻¹ : ℝ) : ℂ) * p 0 + (((ge_e0⁻¹ : ℝ) : ℂ) * p 0)⁻¹))
+      ((ge_r / 2 : ℂ) * (((ge_e0⁻¹ : ℝ) : ℂ) * p 0 - (((ge_e0⁻¹ : ℝ) : ℂ) * p 0)⁻¹) *
+        (Complex.I * ge_rhpSqrt ((ge_R : ℂ) ^ 2 -
+          ((ge_r / 2 : ℂ) * (((ge_e0⁻¹ : ℝ) : ℂ) * p 0 + (((ge_e0⁻¹ : ℝ) : ℂ) * p 0)⁻¹)) ^ 2)))
+  change ge_quarticToProj w (-ge_annulusY w) = _
+  rw [hw_in, huv_in, hY]
+
+lemma ge_q2_eq_q3 {p : Fin 2 → ℂ} (hp : p ∈ segreT2) (hq : p 1 = -1) :
+    ge_q2 p = ge_q3 p := by
+  have hu : ‖p 0‖ = 1 := hp 0
+  have hus : ‖star (p 0)‖ = 1 := by simpa [norm_star] using hu
+  have hu_ne : p 0 ≠ 0 := by intro h; simp [h] at hu
+  obtain ⟨hw'ne, hre_uv', hsq_uv'⟩ := ge_uv_div_w_re_pos ge_e0_gt_one hus
+  set z' : ℂ := (ge_e0 : ℂ) * star (p 0)
+  have hz'0 : z' ≠ 0 := mul_ne_zero (Complex.ofReal_ne_zero.2 ge_e0_pos.ne') (star_ne_zero.2 hu_ne)
+  have hz'1 : z' ≠ 1 := by
+    intro h1
+    have hn := congrArg norm h1
+    simp only [z', norm_mul, Complex.norm_real, Real.norm_eq_abs, abs_of_pos ge_e0_pos, norm_star,
+      hu, mul_one, norm_one] at hn
+    exact ge_e0_gt_one.ne' hn
+  set w' : ℂ := (ge_r / 2 : ℂ) * (z' + z'⁻¹)
+  set uv' : ℂ := (ge_r / 2 : ℂ) * (z' - z'⁻¹)
+  have hw'_form : w' = (ge_r / 2 : ℂ) * ((ge_e0 : ℂ) * star (p 0) + ((ge_e0⁻¹ : ℝ) : ℂ) * star (star (p 0))) := by
+    dsimp only [w', z']
+    rw [star_involutive, ge_star_eq_inv hu, mul_inv, Complex.ofReal_inv, inv_inv, mul_comm]
+  have huv'_form : uv' = (ge_r / 2 : ℂ) * ((ge_e0 : ℂ) * star (p 0) - ((ge_e0⁻¹ : ℝ) : ℂ) * star (star (p 0))) := by
+    dsimp only [uv', z']
+    rw [star_involutive, ge_star_eq_inv hu, mul_inv, Complex.ofReal_inv, inv_inv, mul_comm]
+  have hw'ne' : w' ≠ 0 := by rw [hw'_form]; exact hw'ne
+  have hw'_star : w' = star (ge_zbnd (p 0)) := by
+    rw [hw'_form, ← ge_zbnd_star]; unfold ge_zbnd; simp [Complex.ofReal_inv]
+  have hw'B : ge_ellB ≤ ‖w'‖ := by
+    have hQw' : ge_Q w' = 1 := by rw [hw'_star, ge_Q_star]; exact ge_Q_zbnd hu
+    exact (ge_norm_bounds_of_Q_eq_one hQw').1
+  have hre_w' : 0 < (1 - (ge_r : ℂ) ^ 2 / w' ^ 2).re := ge_re_pos_one_sub_r_div hw'B
+  have hsqrt_w : ge_rhpSqrt (1 - (ge_r : ℂ) ^ 2 / w' ^ 2) = uv' / w' := by
+    have h1 := ge_rhpSqrt_unique (by rw [← hw'_form]; exact hre_w') hsq_uv' hre_uv'
+    rw [← hw'_form, ← huv'_form] at h1
+    exact h1.symm
+  set z0 : ℂ := ge_zbnd (p 0)
+  have hz0_ne : z0 ≠ 0 := ge_zbnd_ne_zero hu
+  have hns : (Complex.normSq z0 : ℂ) = z0 * star z0 := by
+    rw [Complex.star_def, Complex.mul_conj]
+  have hw_eq : ((Complex.normSq z0)⁻¹ : ℂ) * z0 = w'⁻¹ := by
+    rw [hw'_star, hns]
+    field_simp [hz0_ne, star_ne_zero.2 hz0_ne]
+  set w : ℂ := w'⁻¹
+  have hw_inv : w⁻¹ = w' := inv_inv w'
+  have h1 : 1 - (ge_r : ℂ) ^ 2 / w ^ 2 = ((ge_r : ℂ) ^ 2) * ((ge_R : ℂ) ^ 2 - w' ^ 2) := by
+    have hrR : (ge_r : ℂ) * (ge_R : ℂ) = 1 := ge_r_mul_R_c
+    calc
+      1 - (ge_r : ℂ) ^ 2 / w ^ 2 = 1 - (ge_r : ℂ) ^ 2 * w' ^ 2 := by
+            dsimp only [w]; rw [inv_pow, div_inv_eq_mul]
+      _ = ((ge_r : ℂ) * (ge_R : ℂ)) ^ 2 - (ge_r : ℂ) ^ 2 * w' ^ 2 := by rw [hrR, one_pow]
+      _ = (ge_r : ℂ) ^ 2 * ((ge_R : ℂ) ^ 2 - w' ^ 2) := by ring
+  have hw'R : ‖w'‖ < ge_R := by
+    have hQw' : ge_Q w' = 1 := by rw [hw'_star, ge_Q_star]; exact ge_Q_zbnd hu
+    have hle := ge_norm_le_of_Q_le_one hQw'.le
+    unfold ge_R; linarith [ge_sqrt2_gt_one]
+  have hreR' : 0 < ((ge_R : ℂ) ^ 2 - w' ^ 2).re := ge_re_pos_R_sq_sub hw'R
+  have hsqrt_1 : (ge_R : ℂ) * ge_rhpSqrt (1 - (ge_r : ℂ) ^ 2 / w ^ 2) =
+      ge_rhpSqrt ((ge_R : ℂ) ^ 2 - w' ^ 2) := by
+    rw [h1, ge_rhpSqrt_mul_real ge_r_pos hreR', ← mul_assoc, mul_comm (ge_R : ℂ), ge_r_mul_R_c, one_mul]
+  have h2 : 1 - w ^ 2 / (ge_R : ℂ) ^ 2 = 1 - (ge_r : ℂ) ^ 2 / w' ^ 2 := by
+    have hrR : (ge_r : ℂ) * (ge_R : ℂ) = 1 := ge_r_mul_R_c
+    have hrR2 : (ge_r : ℂ) ^ 2 * (ge_R : ℂ) ^ 2 = 1 := by rw [← mul_pow, hrR, one_pow]
+    dsimp only [w]
+    rw [inv_pow]
+    have hRne : (ge_R : ℂ) ≠ 0 := Complex.ofReal_ne_zero.2 ge_R_pos.ne'
+    field_simp [hw'ne', hRne]
+    linear_combination hrR2
+  have hsqrt_2 : ge_rhpSqrt (1 - w ^ 2 / (ge_R : ℂ) ^ 2) = uv' * w := by
+    rw [h2, hsqrt_w, div_eq_mul_inv]
+  have hY : ge_annulusY w =
+      (uv' * (Complex.I * ge_rhpSqrt ((ge_R : ℂ) ^ 2 - w' ^ 2))) / w' ^ 2 := by
+    unfold ge_annulusY
+    rw [show Complex.I * (ge_R : ℂ) * w * ge_rhpSqrt (1 - (ge_r : ℂ) ^ 2 / w ^ 2) *
+        ge_rhpSqrt (1 - w ^ 2 / (ge_R : ℂ) ^ 2) =
+        Complex.I * w * ((ge_R : ℂ) * ge_rhpSqrt (1 - (ge_r : ℂ) ^ 2 / w ^ 2)) *
+        ge_rhpSqrt (1 - w ^ 2 / (ge_R : ℂ) ^ 2) by ring, hsqrt_1, hsqrt_2]
+    dsimp only [w]
+    field_simp [hw'ne']
+  unfold ge_q2 ge_q3
+  simp only [hq, Complex.neg_re, Complex.one_re, Complex.neg_im, Complex.one_im]
+  have hlam2 : ((1 - -(-1 : ℝ)) + -(-1 : ℝ) / Complex.normSq z0 : ℝ) =
+      (Complex.normSq z0)⁻¹ := by ring
+  have hρ3 : ((1 - -(-0 : ℝ)) * ge_e0 + -(-0 : ℝ) * ge_e0⁻¹ : ℝ) = ge_e0 := by ring
+  simp only [sub_neg_eq_add, neg_zero, sub_zero, zero_mul, add_zero, one_mul]
+  rw [show (1 + -1 + - -1 / Complex.normSq (ge_zbnd (p 0)) : ℝ) = (Complex.normSq z0)⁻¹ by ring,
+    Complex.ofReal_inv]
+  change ge_quarticToProj (((Complex.normSq z0)⁻¹ : ℂ) * z0)
+      (ge_annulusY (((Complex.normSq z0)⁻¹ : ℂ) * z0)) = ge_outToProj z'
+  rw [hw_eq, hY, ge_outToProj_eq_quartic hz'0 hz'1 hw'ne']
+
+lemma ge_q3_eq_q4 {p : Fin 2 → ℂ} (hp : p ∈ segreT2) (hq : p 1 = -Complex.I) :
+    ge_q3 p = ge_q4 p := by
+  have hu : ‖p 0‖ = 1 := hp 0
+  have hu_ne : p 0 ≠ 0 := by intro h; simp [h] at hu
+  obtain ⟨hw'ne, hre_uv', hsq_uv'⟩ := ge_uv_div_w_re_pos ge_e0_gt_one hu
+  set z' : ℂ := ((ge_e0⁻¹ : ℝ) : ℂ) * star (p 0)
+  have hz'0 : z' ≠ 0 := mul_ne_zero (Complex.ofReal_ne_zero.2 ge_e0_inv_pos.ne') (star_ne_zero.2 hu_ne)
+  have hz'1 : z' ≠ 1 := by
+    intro h1
+    have hn := congrArg norm h1
+    simp only [z', norm_mul, Complex.norm_real, Real.norm_eq_abs, abs_of_pos ge_e0_inv_pos,
+      norm_star, hu, mul_one, norm_one] at hn
+    exact ge_e0_inv_lt_one.ne hn
+  set w' : ℂ := (ge_r / 2 : ℂ) * (z' + z'⁻¹)
+  set uv' : ℂ := (ge_r / 2 : ℂ) * (z' - z'⁻¹)
+  have hw'_form : w' = (ge_r / 2 : ℂ) * ((ge_e0 : ℂ) * p 0 + ((ge_e0⁻¹ : ℝ) : ℂ) * star (p 0)) := by
+    dsimp only [w', z']
+    rw [ge_star_eq_inv hu, mul_inv, Complex.ofReal_inv, inv_inv, inv_inv]
+    ring
+  have huv'_form : -uv' = (ge_r / 2 : ℂ) * ((ge_e0 : ℂ) * p 0 - ((ge_e0⁻¹ : ℝ) : ℂ) * star (p 0)) := by
+    dsimp only [uv', z']
+    rw [ge_star_eq_inv hu, mul_inv, Complex.ofReal_inv, inv_inv, inv_inv]
+    ring
+  have hw'ne' : w' ≠ 0 := by rw [hw'_form]; exact hw'ne
+  have hw'_z0 : w' = ge_zbnd (p 0) := by
+    rw [hw'_form]; unfold ge_zbnd; simp [Complex.ofReal_inv]
+  have hw'B : ge_ellB ≤ ‖w'‖ := by
+    have hQw' : ge_Q w' = 1 := by rw [hw'_z0]; exact ge_Q_zbnd hu
+    exact (ge_norm_bounds_of_Q_eq_one hQw').1
+  have hre_w' : 0 < (1 - (ge_r : ℂ) ^ 2 / w' ^ 2).re := ge_re_pos_one_sub_r_div hw'B
+  have hsqrt_w : ge_rhpSqrt (1 - (ge_r : ℂ) ^ 2 / w' ^ 2) = (-uv') / w' := by
+    have h1 := ge_rhpSqrt_unique (by rw [← hw'_form]; exact hre_w') hsq_uv' hre_uv'
+    rw [← hw'_form, ← huv'_form] at h1
+    exact h1.symm
+  set z0 : ℂ := ge_zbnd (p 0)
+  have hz0_ne : z0 ≠ 0 := ge_zbnd_ne_zero hu
+  have hns : (Complex.normSq z0 : ℂ) = z0 * star z0 := by
+    rw [Complex.star_def, Complex.mul_conj]
+  have hw_eq : (((Complex.normSq z0)⁻¹ : ℝ) : ℂ) * star z0 = w'⁻¹ := by
+    rw [Complex.ofReal_inv, hw'_z0, hns]
+    field_simp [hz0_ne, star_ne_zero.2 hz0_ne]
+  set w : ℂ := w'⁻¹
+  have h1 : 1 - (ge_r : ℂ) ^ 2 / w ^ 2 = ((ge_r : ℂ) ^ 2) * ((ge_R : ℂ) ^ 2 - w' ^ 2) := by
+    have hrR : (ge_r : ℂ) * (ge_R : ℂ) = 1 := ge_r_mul_R_c
+    calc
+      1 - (ge_r : ℂ) ^ 2 / w ^ 2 = 1 - (ge_r : ℂ) ^ 2 * w' ^ 2 := by
+            dsimp only [w]; rw [inv_pow, div_inv_eq_mul]
+      _ = ((ge_r : ℂ) * (ge_R : ℂ)) ^ 2 - (ge_r : ℂ) ^ 2 * w' ^ 2 := by rw [hrR, one_pow]
+      _ = (ge_r : ℂ) ^ 2 * ((ge_R : ℂ) ^ 2 - w' ^ 2) := by ring
+  have hw'R : ‖w'‖ < ge_R := by
+    have hQw' : ge_Q w' = 1 := by rw [hw'_z0]; exact ge_Q_zbnd hu
+    have hle := ge_norm_le_of_Q_le_one hQw'.le
+    unfold ge_R; linarith [ge_sqrt2_gt_one]
+  have hreR' : 0 < ((ge_R : ℂ) ^ 2 - w' ^ 2).re := ge_re_pos_R_sq_sub hw'R
+  have hsqrt_1 : (ge_R : ℂ) * ge_rhpSqrt (1 - (ge_r : ℂ) ^ 2 / w ^ 2) =
+      ge_rhpSqrt ((ge_R : ℂ) ^ 2 - w' ^ 2) := by
+    rw [h1, ge_rhpSqrt_mul_real ge_r_pos hreR', ← mul_assoc, mul_comm (ge_R : ℂ), ge_r_mul_R_c, one_mul]
+  have h2 : 1 - w ^ 2 / (ge_R : ℂ) ^ 2 = 1 - (ge_r : ℂ) ^ 2 / w' ^ 2 := by
+    have hrR : (ge_r : ℂ) * (ge_R : ℂ) = 1 := ge_r_mul_R_c
+    have hrR2 : (ge_r : ℂ) ^ 2 * (ge_R : ℂ) ^ 2 = 1 := by rw [← mul_pow, hrR, one_pow]
+    dsimp only [w]
+    rw [inv_pow]
+    have hRne : (ge_R : ℂ) ≠ 0 := Complex.ofReal_ne_zero.2 ge_R_pos.ne'
+    field_simp [hw'ne', hRne]
+    linear_combination hrR2
+  have hsqrt_2 : ge_rhpSqrt (1 - w ^ 2 / (ge_R : ℂ) ^ 2) = (-uv') * w := by
+    rw [h2, hsqrt_w, div_eq_mul_inv]
+  have hY : -ge_annulusY w =
+      (uv' * (Complex.I * ge_rhpSqrt ((ge_R : ℂ) ^ 2 - w' ^ 2))) / w' ^ 2 := by
+    unfold ge_annulusY
+    rw [show -(Complex.I * (ge_R : ℂ) * w * ge_rhpSqrt (1 - (ge_r : ℂ) ^ 2 / w ^ 2) *
+        ge_rhpSqrt (1 - w ^ 2 / (ge_R : ℂ) ^ 2)) =
+        -(Complex.I * w * ((ge_R : ℂ) * ge_rhpSqrt (1 - (ge_r : ℂ) ^ 2 / w ^ 2)) *
+        ge_rhpSqrt (1 - w ^ 2 / (ge_R : ℂ) ^ 2)) by ring, hsqrt_1, hsqrt_2]
+    dsimp only [w]
+    field_simp [hw'ne']
+  unfold ge_q3 ge_q4
+  simp only [hq, Complex.neg_im, Complex.I_im, neg_neg, sub_self, zero_mul, zero_add,
+    one_mul, Complex.neg_re, Complex.I_re, neg_zero, sub_zero, one_div, add_zero]
+  rw [ge_outToProj_eq_quartic hz'0 hz'1 hw'ne']
+  change ge_quarticToProj w'⁻¹ ((uv' * (Complex.I * ge_rhpSqrt ((ge_R : ℂ) ^ 2 - w' ^ 2))) / w' ^ 2) =
+    ge_quarticToProj ((((Complex.normSq z0)⁻¹ : ℝ) : ℂ) * star z0)
+      (-ge_annulusY ((((Complex.normSq z0)⁻¹ : ℝ) : ℂ) * star z0))
+  rw [hw_eq, hY]
+
+lemma ge_unit_circle_eq_one_or_neg_one {q : ℂ} (hq : ‖q‖ = 1) (him : q.im = 0) :
+    q = 1 ∨ q = -1 := by
+  have hsq : q.re ^ 2 = 1 := by
+    have h1 := Complex.normSq_eq_norm_sq q
+    have h2 := Complex.normSq_apply q
+    rw [hq] at h1
+    rw [him] at h2
+    nlinarith
+  rcases sq_eq_one_iff.1 hsq with hr | hr
+  · left; exact Complex.ext (by simpa using hr) (by simpa using him)
+  · right; exact Complex.ext (by simpa using hr) (by simpa using him)
+
+lemma ge_unit_circle_eq_I_or_neg_I {q : ℂ} (hq : ‖q‖ = 1) (hre : q.re = 0) :
+    q = Complex.I ∨ q = -Complex.I := by
+  have hsq : q.im ^ 2 = 1 := by
+    have h1 := Complex.normSq_eq_norm_sq q
+    have h2 := Complex.normSq_apply q
+    rw [hq] at h1
+    rw [hre] at h2
+    nlinarith
+  rcases sq_eq_one_iff.1 hsq with hi | hi
+  · left; exact Complex.ext (by simpa using hre) (by simpa using hi)
+  · right; exact Complex.ext (by simpa using hre) (by simpa using hi)
+
+lemma ge_phi_eq_on_quadrants {p : Fin 2 → ℂ} (hp : p ∈ segreT2) :
+    (0 ≤ (p 1).re ∧ 0 ≤ (p 1).im → gaussE_phi p = ge_q1 p) ∧
+    ((p 1).re ≤ 0 ∧ 0 ≤ (p 1).im → gaussE_phi p = ge_q2 p) ∧
+    ((p 1).re ≤ 0 ∧ (p 1).im ≤ 0 → gaussE_phi p = ge_q3 p) ∧
+    (0 ≤ (p 1).re ∧ (p 1).im ≤ 0 → gaussE_phi p = ge_q4 p) := by
+  have hq : ‖p 1‖ = 1 := hp 1
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · rintro ⟨hr, hi⟩
+    simp [gaussE_phi, hr, hi]
+  · rintro ⟨hr, hi⟩
+    unfold gaussE_phi
+    rw [if_pos hi]
+    by_cases hr0 : 0 ≤ (p 1).re
+    · rw [if_pos hr0]
+      have hre0 : (p 1).re = 0 := le_antisymm hr hr0
+      rcases ge_unit_circle_eq_I_or_neg_I hq hre0 with hI | hI
+      · exact ge_q1_eq_q2 hp hI
+      · rw [hI] at hi; simp at hi; linarith
+    · rw [if_neg hr0]
+  · rintro ⟨hr, hi⟩
+    unfold gaussE_phi
+    by_cases hi0 : 0 ≤ (p 1).im
+    · rw [if_pos hi0]
+      have him0 : (p 1).im = 0 := le_antisymm hi hi0
+      rcases ge_unit_circle_eq_one_or_neg_one hq him0 with h1 | h1
+      · rw [h1] at hr; simp at hr; linarith
+      · rw [if_neg (by rw [h1]; norm_num)]
+        exact ge_q2_eq_q3 hp h1
+    · rw [if_neg hi0, if_pos hr]
+  · rintro ⟨hr, hi⟩
+    unfold gaussE_phi
+    by_cases hi0 : 0 ≤ (p 1).im
+    · rw [if_pos hi0]
+      have him0 : (p 1).im = 0 := le_antisymm hi hi0
+      rcases ge_unit_circle_eq_one_or_neg_one hq him0 with h1 | h1
+      · rw [if_pos (by rw [h1]; norm_num)]
+        exact (ge_q4_eq_q1 hp h1).symm
+      · rw [h1] at hr; simp at hr; linarith
+    · rw [if_neg hi0]
+      by_cases hr0 : (p 1).re ≤ 0
+      · rw [if_pos hr0]
+        have hre0 : (p 1).re = 0 := le_antisymm hr0 hr
+        rcases ge_unit_circle_eq_I_or_neg_I hq hre0 with hI | hI
+        · rw [hI] at hi; simp at hi; linarith
+        · exact ge_q3_eq_q4 hp hI
+      · rw [if_neg hr0]
+
+theorem gaussE_phi_mapsTo : Set.MapsTo gaussE_phi segreT2 gaussE := by
+  intro p hp
+  have hu : ‖p 0‖ = 1 := hp 0
+  have hq : ‖p 1‖ = 1 := hp 1
+  have hquad := ge_phi_eq_on_quadrants hp
+  by_cases hi : 0 ≤ (p 1).im
+  · have him_le : (p 1).im ≤ 1 := by
+      calc (p 1).im ≤ ‖p 1‖ := Complex.im_le_norm (p 1)
+      _ = 1 := hq
+    by_cases hr : 0 ≤ (p 1).re
+    · rw [hquad.1 ⟨hr, hi⟩]
+      set t : ℝ := (p 1).im
+      set ρ : ℝ := (1 - t) * ge_e0⁻¹ + t * ge_e0
+      have hρ1 : ge_e0⁻¹ ≤ ρ := by dsimp only [ρ]; nlinarith [ge_e0_inv_lt_one, ge_e0_gt_one]
+      have hρ2 : ρ ≤ ge_e0 := by dsimp only [ρ]; nlinarith [ge_e0_inv_lt_one, ge_e0_gt_one]
+      obtain ⟨_, _, _, _, hwR, _, hY2⟩ := ge_in_bounds hu hρ1 hρ2
+      set w0 := (ge_r / 2 : ℂ) * ((((1 - t) * ge_e0⁻¹ + t * ge_e0 : ℝ) : ℂ) * p 0 +
+          ((((1 - t) * ge_e0⁻¹ + t * ge_e0 : ℝ) : ℂ) * p 0)⁻¹)
+      have hwne : w0 ≠ (ge_R : ℂ) := by
+        intro h
+        change ‖w0‖ < ge_R at hwR
+        rw [h, Complex.norm_real, Real.norm_eq_abs, abs_of_pos ge_R_pos] at hwR
+        linarith
+      exact ge_quarticToProj_mem hwne hY2
+    · have hr' : (p 1).re ≤ 0 := le_of_not_ge hr
+      rw [hquad.2.1 ⟨hr', hi⟩]
+      set t : ℝ := -(p 1).re
+      have ht0 : 0 ≤ t := by linarith
+      have ht1 : t ≤ 1 := by
+        have hre := Complex.re_le_norm (-(p 1))
+        simp only [Complex.neg_re, norm_neg, hq] at hre
+        linarith
+      obtain ⟨_, _, _, _, _, hwR, _, _, _, hY2⟩ := ge_annulus_bounds hu ht0 ht1
+      set w0 := (((1 - t) + t / Complex.normSq (ge_zbnd (p 0)) : ℝ) : ℂ) * ge_zbnd (p 0)
+      have hwne : w0 ≠ (ge_R : ℂ) := by
+        intro h
+        change ‖w0‖ < ge_R at hwR
+        rw [h, Complex.norm_real, Real.norm_eq_abs, abs_of_pos ge_R_pos] at hwR
+        linarith
+      exact ge_quarticToProj_mem hwne hY2
+  · have hi' : (p 1).im ≤ 0 := le_of_not_ge hi
+    have ht1 : -(p 1).im ≤ 1 := by
+      have : -((p 1).im) ≤ ‖p 1‖ := by simpa using Complex.im_le_norm (-(p 1))
+      linarith
+    by_cases hr : (p 1).re ≤ 0
+    · rw [hquad.2.2.1 ⟨hr, hi'⟩]
+      set t : ℝ := -(p 1).im
+      set ρ' : ℝ := (1 - t) * ge_e0 + t * ge_e0⁻¹
+      have hρ1 : ge_e0⁻¹ ≤ ρ' := by dsimp only [ρ']; nlinarith [ge_e0_inv_lt_one, ge_e0_gt_one]
+      have hρ2 : ρ' ≤ ge_e0 := by dsimp only [ρ']; nlinarith [ge_e0_inv_lt_one, ge_e0_gt_one]
+      have hus : ‖star (p 0)‖ = 1 := by simpa [norm_star] using hu
+      obtain ⟨hz0, _, _, _, _, hre, _⟩ := ge_in_bounds hus hρ1 hρ2
+      exact ge_outToProj_mem hz0 hre
+    · have hr' : 0 ≤ (p 1).re := le_of_not_ge hr
+      rw [hquad.2.2.2 ⟨hr', hi'⟩]
+      set t : ℝ := 1 - (p 1).re
+      have ht0 : 0 ≤ t := by
+        have : (p 1).re ≤ ‖p 1‖ := Complex.re_le_norm (p 1)
+        linarith
+      have ht1' : t ≤ 1 := by linarith
+      have hus : ‖star (p 0)‖ = 1 := by simpa [norm_star] using hu
+      have hzb_star : ge_zbnd (star (p 0)) = star (ge_zbnd (p 0)) := ge_zbnd_star (p 0)
+      have hns_star : Complex.normSq (star (ge_zbnd (p 0))) = Complex.normSq (ge_zbnd (p 0)) :=
+        Complex.normSq_conj _
+      have hw_eq : (((1 - t) + t / Complex.normSq (ge_zbnd (star (p 0))) : ℝ) : ℂ) *
+          ge_zbnd (star (p 0)) =
+          (((1 - (p 1).re) / Complex.normSq (ge_zbnd (p 0)) + (p 1).re : ℝ) : ℂ) *
+          star (ge_zbnd (p 0)) := by
+        rw [hzb_star, hns_star]
+        congr 1
+        dsimp only [t]
+        push_cast
+        ring
+      obtain ⟨_, _, _, _, _, hwR, _, _, _, hY2⟩ := ge_annulus_bounds hus ht0 ht1'
+      rw [hw_eq] at hwR hY2
+      have hwne : (((1 - (p 1).re) / Complex.normSq (ge_zbnd (p 0)) + (p 1).re : ℝ) : ℂ) *
+          star (ge_zbnd (p 0)) ≠ (ge_R : ℂ) := by
+        intro h
+        rw [h, Complex.norm_real, Real.norm_eq_abs, abs_of_pos ge_R_pos] at hwR
+        linarith
+      exact ge_quarticToProj_mem hwne (by rw [neg_sq]; exact hY2)
+
+/-! ### 6. Continuity of `gaussE_phi` on `segreT2` -/
+
+private lemma ge_continuousOn_projPt {α : Type*} [TopologicalSpace α] {S : Set α}
+    {v : α → Fin 3 → ℂ} (hv_cont : ContinuousOn v S) (hv_ne : ∀ a ∈ S, v a ≠ 0) :
+    ContinuousOn (fun a => projPt (v a)) S := by
+  refine continuousOn_pi.2 fun ij => ?_
+  have hc : ∀ j : Fin 3, ContinuousOn (fun a => v a j) S := fun j =>
+    (continuous_apply j).continuousOn.comp hv_cont (Set.mapsTo_univ _ _)
+  have hnum : ContinuousOn (fun a => v a ij.1 * star (v a ij.2)) S :=
+    (hc ij.1).mul (continuous_star.continuousOn.comp (hc ij.2) (Set.mapsTo_univ _ _))
+  have hden : ContinuousOn (fun a => ∑ j : Fin 3, v a j * star (v a j)) S :=
+    continuousOn_finsetSum Finset.univ fun j _ =>
+      (hc j).mul (continuous_star.continuousOn.comp (hc j) (Set.mapsTo_univ _ _))
+  refine hnum.div hden fun a ha h0 => ?_
+  have htr := hTr_projPt (hv_ne a ha)
+  simp only [hTr, projPt, h0, div_zero, Finset.sum_const_zero] at htr
+  exact one_ne_zero htr.symm
+
+theorem gaussE_isCompact_segreT2_aux : IsCompact segreT2 := by
+  have heq : segreT2 = Set.pi Set.univ (fun _ : Fin 2 => Metric.sphere (0 : ℂ) 1) := by
+    ext p
+    simp [segreT2]
+  rw [heq]
+  exact isCompact_univ_pi fun _ => isCompact_sphere 0 1
+
+theorem gaussE_phi_continuousOn : ContinuousOn gaussE_phi segreT2 := by
+  let S1 : Set (Fin 2 → ℂ) := {p | 0 ≤ (p 1).re ∧ 0 ≤ (p 1).im}
+  let S2 : Set (Fin 2 → ℂ) := {p | (p 1).re ≤ 0 ∧ 0 ≤ (p 1).im}
+  let S3 : Set (Fin 2 → ℂ) := {p | (p 1).re ≤ 0 ∧ (p 1).im ≤ 0}
+  let S4 : Set (Fin 2 → ℂ) := {p | 0 ≤ (p 1).re ∧ (p 1).im ≤ 0}
+  have hc_re : Continuous (fun p : Fin 2 → ℂ => (p 1).re) :=
+    Complex.continuous_re.comp (continuous_apply 1)
+  have hc_im : Continuous (fun p : Fin 2 → ℂ => (p 1).im) :=
+    Complex.continuous_im.comp (continuous_apply 1)
+  have hS1 : IsClosed S1 := (isClosed_le continuous_const hc_re).inter (isClosed_le continuous_const hc_im)
+  have hS2 : IsClosed S2 := (isClosed_le hc_re continuous_const).inter (isClosed_le continuous_const hc_im)
+  have hS3 : IsClosed S3 := (isClosed_le hc_re continuous_const).inter (isClosed_le hc_im continuous_const)
+  have hS4 : IsClosed S4 := (isClosed_le continuous_const hc_re).inter (isClosed_le hc_im continuous_const)
+  have hcov : segreT2 = segreT2 ∩ ((S1 ∪ S2) ∪ (S3 ∪ S4)) := by
+    ext p
+    simp only [Set.mem_inter_iff, Set.mem_union, S1, S2, S3, S4, Set.mem_ofPred_eq]
+    constructor
+    · intro hp
+      refine ⟨hp, ?_⟩
+      rcases le_total 0 (p 1).im with hi | hi <;> rcases le_total 0 (p 1).re with hr | hr
+      · left; left; exact ⟨hr, hi⟩
+      · left; right; exact ⟨hr, hi⟩
+      · right; right; exact ⟨hr, hi⟩
+      · right; left; exact ⟨hr, hi⟩
+    · exact fun h => h.1
+  have hq1_cont : ContinuousOn ge_q1 (segreT2 ∩ S1) := by
+    let v : (Fin 2 → ℂ) → Fin 3 → ℂ := fun p =>
+      let ρ := (1 - (p 1).im) * ge_e0⁻¹ + (p 1).im * ge_e0
+      let z := (ρ : ℂ) * p 0
+      let w := (ge_r / 2 : ℂ) * (z + z⁻¹)
+      let uv := (ge_r / 2 : ℂ) * (z - z⁻¹)
+      let Y := uv * (Complex.I * ge_rhpSqrt ((ge_R : ℂ) ^ 2 - w ^ 2))
+      ![((ge_R : ℂ) * w + 1) * (w - (ge_R : ℂ)), (Real.sqrt 2 : ℂ) * (ge_R : ℂ) * Y,
+        (w - (ge_R : ℂ)) ^ 2]
+    refine ge_continuousOn_projPt (v := v) ?_ ?_
+    · have hρ : ContinuousOn (fun p : Fin 2 → ℂ =>
+          (1 - (p 1).im) * ge_e0⁻¹ + (p 1).im * ge_e0) (segreT2 ∩ S1) :=
+        Continuous.continuousOn (((continuous_const.sub hc_im).mul continuous_const).add
+          (hc_im.mul continuous_const))
+      have hz : ContinuousOn (fun p : Fin 2 → ℂ =>
+          (((1 - (p 1).im) * ge_e0⁻¹ + (p 1).im * ge_e0 : ℝ) : ℂ) * p 0) (segreT2 ∩ S1) :=
+        (Complex.continuous_ofReal.continuousOn.comp hρ (Set.mapsTo_univ _ _)).mul
+          ((continuous_apply 0).continuousOn)
+      have hz_ne : ∀ p ∈ segreT2 ∩ S1,
+          (((1 - (p 1).im) * ge_e0⁻¹ + (p 1).im * ge_e0 : ℝ) : ℂ) * p 0 ≠ 0 := by
+        rintro p ⟨hp, _, hi⟩
+        have him : (p 1).im ≤ 1 := (Complex.im_le_norm (p 1)).trans (hp 1).le
+        have hρ1 : ge_e0⁻¹ ≤ (1 - (p 1).im) * ge_e0⁻¹ + (p 1).im * ge_e0 := by
+          nlinarith [ge_e0_inv_lt_one, ge_e0_gt_one]
+        have hρ2 : (1 - (p 1).im) * ge_e0⁻¹ + (p 1).im * ge_e0 ≤ ge_e0 := by
+          nlinarith [ge_e0_inv_lt_one, ge_e0_gt_one]
+        exact (ge_in_bounds (hp 0) hρ1 hρ2).1
+      have hw : ContinuousOn (fun p : Fin 2 → ℂ =>
+          let z := (((1 - (p 1).im) * ge_e0⁻¹ + (p 1).im * ge_e0 : ℝ) : ℂ) * p 0
+          (ge_r / 2 : ℂ) * (z + z⁻¹)) (segreT2 ∩ S1) :=
+        continuousOn_const.mul (hz.add (hz.inv₀ hz_ne))
+      have huv : ContinuousOn (fun p : Fin 2 → ℂ =>
+          let z := (((1 - (p 1).im) * ge_e0⁻¹ + (p 1).im * ge_e0 : ℝ) : ℂ) * p 0
+          (ge_r / 2 : ℂ) * (z - z⁻¹)) (segreT2 ∩ S1) :=
+        continuousOn_const.mul (hz.sub (hz.inv₀ hz_ne))
+      have harg : ContinuousOn (fun p : Fin 2 → ℂ =>
+          let z := (((1 - (p 1).im) * ge_e0⁻¹ + (p 1).im * ge_e0 : ℝ) : ℂ) * p 0
+          (ge_R : ℂ) ^ 2 - ((ge_r / 2 : ℂ) * (z + z⁻¹)) ^ 2) (segreT2 ∩ S1) :=
+        continuousOn_const.sub (hw.pow 2)
+      have hre : Set.MapsTo (fun p : Fin 2 → ℂ =>
+          let z := (((1 - (p 1).im) * ge_e0⁻¹ + (p 1).im * ge_e0 : ℝ) : ℂ) * p 0
+          (ge_R : ℂ) ^ 2 - ((ge_r / 2 : ℂ) * (z + z⁻¹)) ^ 2) (segreT2 ∩ S1) {ζ : ℂ | 0 < ζ.re} := by
+        rintro p ⟨hp, _, hi⟩
+        have him : (p 1).im ≤ 1 := (Complex.im_le_norm (p 1)).trans (hp 1).le
+        have hρ1 : ge_e0⁻¹ ≤ (1 - (p 1).im) * ge_e0⁻¹ + (p 1).im * ge_e0 := by
+          nlinarith [ge_e0_inv_lt_one, ge_e0_gt_one]
+        have hρ2 : (1 - (p 1).im) * ge_e0⁻¹ + (p 1).im * ge_e0 ≤ ge_e0 := by
+          nlinarith [ge_e0_inv_lt_one, ge_e0_gt_one]
+        exact (ge_in_bounds (hp 0) hρ1 hρ2).2.2.2.2.2.1
+      have hY : ContinuousOn (fun p : Fin 2 → ℂ => (v p) 1) (segreT2 ∩ S1) :=
+        continuousOn_const.mul (huv.mul (continuousOn_const.mul (ge_rhpSqrt_continuousOn.comp harg hre)))
+      refine continuousOn_pi.2 fun i => ?_
+      fin_cases i
+      · exact ((continuousOn_const.mul hw).add continuousOn_const).mul (hw.sub continuousOn_const)
+      · exact hY
+      · exact (hw.sub continuousOn_const).pow 2
+    · rintro p ⟨hp, _, hi⟩ hv0
+      have him : (p 1).im ≤ 1 := (Complex.im_le_norm (p 1)).trans (hp 1).le
+      have hρ1 : ge_e0⁻¹ ≤ (1 - (p 1).im) * ge_e0⁻¹ + (p 1).im * ge_e0 := by
+        nlinarith [ge_e0_inv_lt_one, ge_e0_gt_one]
+      have hρ2 : (1 - (p 1).im) * ge_e0⁻¹ + (p 1).im * ge_e0 ≤ ge_e0 := by
+        nlinarith [ge_e0_inv_lt_one, ge_e0_gt_one]
+      have hwR := (ge_in_bounds (hp 0) hρ1 hρ2).2.2.2.2.1
+      have h2 := congrFun hv0 2
+      have hsub := eq_zero_of_pow_eq_zero h2
+      have heq : (ge_r / 2 : ℂ) * ((((1 - (p 1).im) * ge_e0⁻¹ + (p 1).im * ge_e0 : ℝ) : ℂ) * p 0 +
+          ((((1 - (p 1).im) * ge_e0⁻¹ + (p 1).im * ge_e0 : ℝ) : ℂ) * p 0)⁻¹) = (ge_R : ℂ) :=
+        sub_eq_zero.1 hsub
+      rw [heq, Complex.norm_real, Real.norm_eq_abs, abs_of_pos ge_R_pos] at hwR
+      linarith
+  have hq2_cont : ContinuousOn ge_q2 (segreT2 ∩ S2) := by
+    let z0f : (Fin 2 → ℂ) → ℂ := fun p => ge_zbnd (p 0)
+    have hz0_cont : Continuous z0f := by
+      unfold z0f ge_zbnd
+      exact continuous_const.mul ((continuous_const.mul (continuous_apply 0)).add
+        (continuous_const.mul (continuous_star.comp (continuous_apply 0))))
+    let wf : (Fin 2 → ℂ) → ℂ := fun p =>
+      (((1 - (-(p 1).re)) + (-(p 1).re) / Complex.normSq (z0f p) : ℝ) : ℂ) * z0f p
+    have hw_cont : ContinuousOn wf (segreT2 ∩ S2) := by
+      have hns : ContinuousOn (fun p => Complex.normSq (z0f p)) (segreT2 ∩ S2) :=
+        (Complex.continuous_normSq.comp hz0_cont).continuousOn
+      have hlam : ContinuousOn (fun p : Fin 2 → ℂ =>
+          (1 - (-(p 1).re)) + (-(p 1).re) / Complex.normSq (z0f p)) (segreT2 ∩ S2) :=
+        (continuous_const.sub hc_re.neg).continuousOn.add
+          (hc_re.neg.continuousOn.div hns fun p ⟨hp, _⟩ =>
+            (Complex.normSq_pos.2 (ge_zbnd_ne_zero (hp 0))).ne')
+      exact (Complex.continuous_ofReal.continuousOn.comp hlam (Set.mapsTo_univ _ _)).mul hz0_cont.continuousOn
+    have hbounds : ∀ p ∈ segreT2 ∩ S2,
+        wf p ≠ 0 ∧ wf p ≠ (ge_R : ℂ) ∧
+        0 < (1 - (ge_r : ℂ) ^ 2 / (wf p) ^ 2).re ∧
+        0 < (1 - (wf p) ^ 2 / (ge_R : ℂ) ^ 2).re := by
+      rintro p ⟨hp, hr, _⟩
+      have ht0 : 0 ≤ -(p 1).re := by linarith
+      have ht1 : -(p 1).re ≤ 1 := by
+        have := Complex.re_le_norm (-(p 1))
+        simp only [Complex.neg_re, norm_neg, hp 1] at this
+        exact this
+      obtain ⟨_, _, _, _, _, hwR, hw0, hre1, hre2, _⟩ := ge_annulus_bounds (hp 0) ht0 ht1
+      refine ⟨hw0, fun h => ?_, hre1, hre2⟩
+      change ‖wf p‖ < ge_R at hwR
+      rw [h, Complex.norm_real, Real.norm_eq_abs, abs_of_pos ge_R_pos] at hwR
+      linarith
+    have hY_cont : ContinuousOn (fun p => ge_annulusY (wf p)) (segreT2 ∩ S2) := by
+      have ha1 : ContinuousOn (fun p => 1 - (ge_r : ℂ) ^ 2 / (wf p) ^ 2) (segreT2 ∩ S2) :=
+        continuousOn_const.sub (continuousOn_const.div (hw_cont.pow 2) fun p hp =>
+          pow_ne_zero 2 (hbounds p hp).1)
+      have ha2 : ContinuousOn (fun p => 1 - (wf p) ^ 2 / (ge_R : ℂ) ^ 2) (segreT2 ∩ S2) :=
+        continuousOn_const.sub ((hw_cont.pow 2).div_const _)
+      have hs1 := ge_rhpSqrt_continuousOn.comp ha1 (fun p hp => (hbounds p hp).2.2.1)
+      have hs2 := ge_rhpSqrt_continuousOn.comp ha2 (fun p hp => (hbounds p hp).2.2.2)
+      exact (((continuousOn_const.mul hw_cont).mul hs1).mul hs2)
+    refine ge_continuousOn_projPt (v := fun p => ![((ge_R : ℂ) * wf p + 1) * (wf p - (ge_R : ℂ)),
+        (Real.sqrt 2 : ℂ) * (ge_R : ℂ) * ge_annulusY (wf p), (wf p - (ge_R : ℂ)) ^ 2]) ?_ ?_
+    · refine continuousOn_pi.2 fun i => ?_
+      fin_cases i
+      · exact ((continuousOn_const.mul hw_cont).add continuousOn_const).mul
+          (hw_cont.sub continuousOn_const)
+      · exact continuousOn_const.mul hY_cont
+      · exact (hw_cont.sub continuousOn_const).pow 2
+    · intro p hp hv0
+      exact pow_ne_zero 2 (sub_ne_zero.2 (hbounds p hp).2.1) (congrFun hv0 2)
+  have hq3_cont : ContinuousOn ge_q3 (segreT2 ∩ S3) := by
+    let z'f : (Fin 2 → ℂ) → ℂ := fun p =>
+      (((1 - (-(p 1).im)) * ge_e0 + (-(p 1).im) * ge_e0⁻¹ : ℝ) : ℂ) * star (p 0)
+    have hz' : ContinuousOn z'f (segreT2 ∩ S3) := by
+      have hρ : ContinuousOn (fun p : Fin 2 → ℂ =>
+          (1 - (-(p 1).im)) * ge_e0 + (-(p 1).im) * ge_e0⁻¹) (segreT2 ∩ S3) :=
+        Continuous.continuousOn (((continuous_const.sub hc_im.neg).mul continuous_const).add
+          (hc_im.neg.mul continuous_const))
+      exact (Complex.continuous_ofReal.continuousOn.comp hρ (Set.mapsTo_univ _ _)).mul
+        (continuous_star.comp (continuous_apply 0)).continuousOn
+    have hz'_bnds : ∀ p ∈ segreT2 ∩ S3,
+        z'f p ≠ 0 ∧ 0 < ((ge_R : ℂ) ^ 2 - ((ge_r / 2 : ℂ) * (z'f p + (z'f p)⁻¹)) ^ 2).re := by
+      rintro p ⟨hp, _, hi⟩
+      have ht0 : 0 ≤ -(p 1).im := by linarith
+      have ht1 : -(p 1).im ≤ 1 := by
+        have := Complex.im_le_norm (-(p 1))
+        simp only [Complex.neg_im, norm_neg, hp 1] at this
+        exact this
+      have hρ1 : ge_e0⁻¹ ≤ (1 - (-(p 1).im)) * ge_e0 + (-(p 1).im) * ge_e0⁻¹ := by
+        nlinarith [ge_e0_inv_lt_one, ge_e0_gt_one]
+      have hρ2 : (1 - (-(p 1).im)) * ge_e0 + (-(p 1).im) * ge_e0⁻¹ ≤ ge_e0 := by
+        nlinarith [ge_e0_inv_lt_one, ge_e0_gt_one]
+      have hus : ‖star (p 0)‖ = 1 := by simpa [norm_star] using hp 0
+      obtain ⟨hz0, _, _, _, _, hre, _⟩ := ge_in_bounds hus hρ1 hρ2
+      exact ⟨hz0, hre⟩
+    have hw' : ContinuousOn (fun p => (ge_r / 2 : ℂ) * (z'f p + (z'f p)⁻¹)) (segreT2 ∩ S3) :=
+      continuousOn_const.mul (hz'.add (hz'.inv₀ fun p hp => (hz'_bnds p hp).1))
+    have hS : ContinuousOn (fun p =>
+        ge_rhpSqrt ((ge_R : ℂ) ^ 2 - ((ge_r / 2 : ℂ) * (z'f p + (z'f p)⁻¹)) ^ 2)) (segreT2 ∩ S3) :=
+      ge_rhpSqrt_continuousOn.comp (continuousOn_const.sub (hw'.pow 2)) fun p hp => (hz'_bnds p hp).2
+    let v3 : (Fin 2 → ℂ) → Fin 3 → ℂ := fun p =>
+      let w' := (ge_r / 2 : ℂ) * (z'f p + (z'f p)⁻¹)
+      ![-2 * ((ge_R : ℂ) + w') * z'f p * (z'f p - 1),
+        2 * (Real.sqrt 2 : ℂ) * Complex.I * z'f p * (z'f p + 1) * ge_rhpSqrt ((ge_R : ℂ) ^ 2 - w' ^ 2),
+        (z'f p - 1) ^ 3]
+    refine ge_continuousOn_projPt (v := v3) ?_ ?_
+    · refine continuousOn_pi.2 fun i => ?_
+      fin_cases i
+      · exact (((continuousOn_const.mul (continuousOn_const.add hw')).mul hz')).mul
+          (hz'.sub continuousOn_const)
+      · exact ((((continuousOn_const.mul hz').mul (hz'.add continuousOn_const))).mul hS)
+      · exact (hz'.sub continuousOn_const).pow 3
+    · intro p hp hv0
+      by_cases hz1 : z'f p = 1
+      · have h1 : v3 p 1 = 0 := congrFun hv0 1
+        have hS0 : ge_rhpSqrt ((ge_R : ℂ) ^ 2 - ((ge_r / 2 : ℂ) * (z'f p + (z'f p)⁻¹)) ^ 2) ≠ 0 := by
+          intro hs0
+          have hre0 := congrArg Complex.re hs0
+          rw [Complex.zero_re] at hre0
+          linarith [ge_rhpSqrt_re_pos (hz'_bnds p hp).2]
+        dsimp only [v3, Matrix.cons_val_one] at h1
+        have hsne : (Real.sqrt 2 : ℂ) ≠ 0 :=
+          Complex.ofReal_ne_zero.2 (Real.sqrt_pos.2 (by norm_num : (0 : ℝ) < 2)).ne'
+        rw [hz1] at h1 hS0
+        exact mul_ne_zero (mul_ne_zero (mul_ne_zero (mul_ne_zero (mul_ne_zero (by norm_num) hsne)
+          Complex.I_ne_zero) one_ne_zero) (by norm_num)) hS0 h1
+      · exact pow_ne_zero 3 (sub_ne_zero.2 hz1) (congrFun hv0 2)
+  have hq4_cont : ContinuousOn ge_q4 (segreT2 ∩ S4) := by
+    let z0f : (Fin 2 → ℂ) → ℂ := fun p => ge_zbnd (p 0)
+    have hz0_cont : Continuous z0f := by
+      unfold z0f ge_zbnd
+      exact continuous_const.mul ((continuous_const.mul (continuous_apply 0)).add
+        (continuous_const.mul (continuous_star.comp (continuous_apply 0))))
+    let wf : (Fin 2 → ℂ) → ℂ := fun p =>
+      (((1 - (p 1).re) / Complex.normSq (z0f p) + (p 1).re : ℝ) : ℂ) * star (z0f p)
+    have hw_cont : ContinuousOn wf (segreT2 ∩ S4) := by
+      have hns : ContinuousOn (fun p => Complex.normSq (z0f p)) (segreT2 ∩ S4) :=
+        (Complex.continuous_normSq.comp hz0_cont).continuousOn
+      have hlam : ContinuousOn (fun p : Fin 2 → ℂ =>
+          (1 - (p 1).re) / Complex.normSq (z0f p) + (p 1).re) (segreT2 ∩ S4) :=
+        ((continuous_const.sub hc_re).continuousOn.div hns fun p ⟨hp, _⟩ =>
+          (Complex.normSq_pos.2 (ge_zbnd_ne_zero (hp 0))).ne').add hc_re.continuousOn
+      exact (Complex.continuous_ofReal.continuousOn.comp hlam (Set.mapsTo_univ _ _)).mul
+        (continuous_star.comp hz0_cont).continuousOn
+    have hbounds : ∀ p ∈ segreT2 ∩ S4,
+        wf p ≠ 0 ∧ wf p ≠ (ge_R : ℂ) ∧
+        0 < (1 - (ge_r : ℂ) ^ 2 / (wf p) ^ 2).re ∧
+        0 < (1 - (wf p) ^ 2 / (ge_R : ℂ) ^ 2).re := by
+      rintro p ⟨hp, hr, _⟩
+      have ht0 : 0 ≤ 1 - (p 1).re := by
+        have : (p 1).re ≤ ‖p 1‖ := Complex.re_le_norm (p 1)
+        linarith [hp 1]
+      have ht1 : 1 - (p 1).re ≤ 1 := by linarith
+      have hus : ‖star (p 0)‖ = 1 := by simpa [norm_star] using hp 0
+      have hzb_star : ge_zbnd (star (p 0)) = star (ge_zbnd (p 0)) := ge_zbnd_star (p 0)
+      have hns_star : Complex.normSq (star (ge_zbnd (p 0))) = Complex.normSq (ge_zbnd (p 0)) :=
+        Complex.normSq_conj _
+      have hw_eq : wf p = (((1 - (1 - (p 1).re)) + (1 - (p 1).re) /
+          Complex.normSq (ge_zbnd (star (p 0))) : ℝ) : ℂ) * ge_zbnd (star (p 0)) := by
+        dsimp only [wf, z0f]
+        rw [hzb_star, hns_star]
+        congr 1; push_cast; ring
+      obtain ⟨_, _, _, _, _, hwR, hw0, hre1, hre2, _⟩ := ge_annulus_bounds hus ht0 ht1
+      rw [← hw_eq] at hwR hw0 hre1 hre2
+      refine ⟨hw0, fun h => ?_, hre1, hre2⟩
+      rw [h, Complex.norm_real, Real.norm_eq_abs, abs_of_pos ge_R_pos] at hwR
+      linarith
+    have hY_cont : ContinuousOn (fun p => -ge_annulusY (wf p)) (segreT2 ∩ S4) := by
+      have ha1 : ContinuousOn (fun p => 1 - (ge_r : ℂ) ^ 2 / (wf p) ^ 2) (segreT2 ∩ S4) :=
+        continuousOn_const.sub (continuousOn_const.div (hw_cont.pow 2) fun p hp =>
+          pow_ne_zero 2 (hbounds p hp).1)
+      have ha2 : ContinuousOn (fun p => 1 - (wf p) ^ 2 / (ge_R : ℂ) ^ 2) (segreT2 ∩ S4) :=
+        continuousOn_const.sub ((hw_cont.pow 2).div_const _)
+      have hs1 := ge_rhpSqrt_continuousOn.comp ha1 (fun p hp => (hbounds p hp).2.2.1)
+      have hs2 := ge_rhpSqrt_continuousOn.comp ha2 (fun p hp => (hbounds p hp).2.2.2)
+      exact (((continuousOn_const.mul hw_cont).mul hs1).mul hs2).neg
+    refine ge_continuousOn_projPt (v := fun p => ![((ge_R : ℂ) * wf p + 1) * (wf p - (ge_R : ℂ)),
+        (Real.sqrt 2 : ℂ) * (ge_R : ℂ) * (-ge_annulusY (wf p)), (wf p - (ge_R : ℂ)) ^ 2]) ?_ ?_
+    · refine continuousOn_pi.2 fun i => ?_
+      fin_cases i
+      · exact ((continuousOn_const.mul hw_cont).add continuousOn_const).mul
+          (hw_cont.sub continuousOn_const)
+      · exact continuousOn_const.mul hY_cont
+      · exact (hw_cont.sub continuousOn_const).pow 2
+    · intro p hp hv0
+      exact pow_ne_zero 2 (sub_ne_zero.2 (hbounds p hp).2.1) (congrFun hv0 2)
+  have hp1 : ContinuousOn gaussE_phi (segreT2 ∩ S1) :=
+    hq1_cont.congr fun p ⟨hp, hpS⟩ => (ge_phi_eq_on_quadrants hp).1 hpS
+  have hp2 : ContinuousOn gaussE_phi (segreT2 ∩ S2) :=
+    hq2_cont.congr fun p ⟨hp, hpS⟩ => (ge_phi_eq_on_quadrants hp).2.1 hpS
+  have hp3 : ContinuousOn gaussE_phi (segreT2 ∩ S3) :=
+    hq3_cont.congr fun p ⟨hp, hpS⟩ => (ge_phi_eq_on_quadrants hp).2.2.1 hpS
+  have hp4 : ContinuousOn gaussE_phi (segreT2 ∩ S4) :=
+    hq4_cont.congr fun p ⟨hp, hpS⟩ => (ge_phi_eq_on_quadrants hp).2.2.2 hpS
+  have hT2c : IsClosed segreT2 := gaussE_isCompact_segreT2_aux.isClosed
+  rw [hcov]
+  simp only [Set.inter_union_distrib_left]
+  exact ((hp1.union_of_isClosed hp2 (hT2c.inter hS1) (hT2c.inter hS2)).union_of_isClosed
+    (hp3.union_of_isClosed hp4 (hT2c.inter hS3) (hT2c.inter hS4))
+    ((hT2c.inter hS1).union (hT2c.inter hS2))
+    ((hT2c.inter hS3).union (hT2c.inter hS4)))
+
+/-! ### 7. Closed-form inverse `gaussE_psi : gaussE → segreT2` and homeomorphism -/
+
+noncomputable def ge_tInf : ℝ := (ge_e0 - 1) / (ge_e0 - ge_e0⁻¹)
+noncomputable def ge_qInf : ℂ := ⟨-Real.sqrt (1 - ge_tInf ^ 2), -ge_tInf⟩
+
+noncomputable def ge_psiIn (w Y : ℂ) : Fin 2 → ℂ :=
+  let uv := Y / (Complex.I * ge_rhpSqrt ((ge_R : ℂ) ^ 2 - w ^ 2))
+  let z := (w + uv) / (ge_r : ℂ)
+  let u := (((‖z‖⁻¹ : ℝ) : ℂ) * z)
+  let t := (‖z‖ - ge_e0⁻¹) / (ge_e0 - ge_e0⁻¹)
+  ![u, ⟨Real.sqrt (1 - t ^ 2), t⟩]
+
+noncomputable def ge_psiOut (w' Y' : ℂ) : Fin 2 → ℂ :=
+  let uv' := Y' / (Complex.I * ge_rhpSqrt ((ge_R : ℂ) ^ 2 - w' ^ 2))
+  let z' := (w' + uv') / (ge_r : ℂ)
+  let u := star ((((‖z'‖⁻¹ : ℝ) : ℂ) * z'))
+  let t := (ge_e0 - ‖z'‖) / (ge_e0 - ge_e0⁻¹)
+  ![u, ⟨-Real.sqrt (1 - t ^ 2), -t⟩]
+
+noncomputable def ge_psiAnn (w Y : ℂ) : Fin 2 → ℂ :=
+  let lam := Real.sqrt (ge_Q w)
+  let z0 := (((lam⁻¹ : ℝ) : ℂ) * w)
+  let tpos := (lam - 1) / ((Complex.normSq z0)⁻¹ - 1)
+  let sgn := (Y / ge_annulusY w).re
+  if 0 ≤ sgn then
+    ![⟨z0.re / ge_ellA, z0.im / ge_ellB⟩, ⟨-tpos, Real.sqrt (1 - tpos ^ 2)⟩]
+  else
+    let t := 1 - tpos
+    ![⟨z0.re / ge_ellA, -z0.im / ge_ellB⟩, ⟨t, -Real.sqrt (1 - t ^ 2)⟩]
+
+noncomputable def gaussE_psi (P : HSpace 2) : Fin 2 → ℂ := by
+  classical
+  exact if P (2, 2) = 0 then ![1, ge_qInf]
+  else
+    let x : ℂ := P (0, 2) / P (2, 2)
+    let y : ℂ := P (1, 2) / P (2, 2)
+    let w : ℂ := ((ge_R : ℂ) * x + 1) / (x - (ge_R : ℂ))
+    let Y : ℂ := 4 * (Real.sqrt 2 : ℂ) * (ge_R : ℂ) * y / (x - (ge_R : ℂ)) ^ 2
+    if x ≠ (ge_R : ℂ) ∧ ge_Q w ≤ 1 then ge_psiIn w Y
+    else
+      let w' : ℂ := (x - (ge_R : ℂ)) / ((ge_R : ℂ) * x + 1)
+      let Y' : ℂ := 4 * (Real.sqrt 2 : ℂ) * (ge_R : ℂ) * y / ((ge_R : ℂ) * x + 1) ^ 2
+      if (ge_R : ℂ) * x + 1 ≠ 0 ∧ ge_Q w' ≤ 1 then ge_psiOut w' Y'
+      else ge_psiAnn w Y
+
+private lemma ge_xy_eq_and_cubic {P : HSpace 2} (hP : P ∈ gaussE) (hp22 : P (2, 2) ≠ 0) :
+    let x : ℂ := P (0, 2) / P (2, 2)
+    let y : ℂ := P (1, 2) / P (2, 2)
+    P = projPt ![x, y, 1] ∧ y ^ 2 = x ^ 3 - x := by
+  obtain ⟨z, hz0, hPz, hcub⟩ := hP
+  have hz2 : z 2 ≠ 0 := by
+    intro hz20
+    apply hp22
+    rw [← hPz]
+    simp [projPt, hz20]
+  obtain ⟨_, hx, hy, hproj⟩ := ge_projPt_coords_of_z2_ne_zero hz2
+  rw [hPz] at hx hy hproj
+  rw [← hx, ← hy] at hproj
+  refine ⟨hproj, ?_⟩
+  rw [hx, hy]
+  field_simp [hz2]
+  linear_combination hcub
+
+private lemma ge_P_eq_inf_of_z2_zero {P : HSpace 2} (hP : P ∈ gaussE) (hp22 : P (2, 2) = 0) :
+    P = projPt ![0, 1, 0] := by
+  obtain ⟨z, hz0, hPz, hcub⟩ := hP
+  have hz2 : z 2 = 0 := by
+    by_contra hne
+    have hp0 : projPt z (2, 2) ≠ 0 := (ge_projPt_coords_of_z2_ne_zero hne).1
+    rw [hPz] at hp0
+    exact hp0 hp22
+  rw [hz2] at hcub
+  simp only [mul_zero, ne_eq, OfNat.ofNat_ne_zero, not_false_eq_true, zero_pow, sub_zero] at hcub
+  have hz0_zero : z 0 = 0 := eq_zero_of_pow_eq_zero hcub.symm
+  have hz1 : z 1 ≠ 0 := by
+    intro h1
+    apply hz0
+    funext i
+    fin_cases i <;> simp [hz0_zero, h1, hz2]
+  rw [← hPz, ← ret_projPt_smul (inv_ne_zero hz1)]
+  congr 1
+  funext i
+  fin_cases i <;> simp [hz0_zero, hz2, inv_mul_cancel₀ hz1]
+
+private lemma ge_quartic_eq_of_cubic {x y : ℂ} (hcub : y ^ 2 = x ^ 3 - x)
+    (hx : x ≠ (ge_R : ℂ)) :
+    let w : ℂ := ((ge_R : ℂ) * x + 1) / (x - (ge_R : ℂ))
+    let Y : ℂ := 4 * (Real.sqrt 2 : ℂ) * (ge_R : ℂ) * y / (x - (ge_R : ℂ)) ^ 2
+    Y ^ 2 = (w ^ 2 - (ge_r : ℂ) ^ 2) * (w ^ 2 - (ge_R : ℂ) ^ 2) := by
+  intro w Y
+  have hden : x - (ge_R : ℂ) ≠ 0 := sub_ne_zero.2 hx
+  have hrR : (ge_r : ℂ) * (ge_R : ℂ) = 1 := ge_r_mul_R_c
+  have hRsub_r : (ge_R : ℂ) - (ge_r : ℂ) = 2 := by
+    have : ge_R - ge_r = 2 := by unfold ge_R ge_r; ring
+    exact_mod_cast this
+  have hRadd_r : (ge_R : ℂ) + (ge_r : ℂ) = 2 * (Real.sqrt 2 : ℂ) := by
+    have : ge_R + ge_r = 2 * Real.sqrt 2 := by unfold ge_R ge_r; ring
+    exact_mod_cast this
+  have hR1 : (ge_R : ℂ) ^ 2 + 1 = 2 * (Real.sqrt 2 : ℂ) * (ge_R : ℂ) := ge_R_sq_add_one_c
+  have h1subR : 1 - (ge_R : ℂ) ^ 2 = -2 * (ge_R : ℂ) := by
+    have : 1 - ge_R ^ 2 = -2 * ge_R := by
+      unfold ge_R; have hsq : Real.sqrt 2 ^ 2 = 2 := Real.sq_sqrt (by norm_num); nlinarith
+    exact_mod_cast this
+  have hs2 : (Real.sqrt 2 : ℂ) ^ 2 = 2 := ge_sqrt2_sq_c
+  have f1 : w - (ge_r : ℂ) = 2 * (x + 1) / (x - (ge_R : ℂ)) := by
+    dsimp only [w]; field_simp [hden]
+    linear_combination x * hRsub_r + hrR
+  have f2 : w + (ge_r : ℂ) = 2 * (Real.sqrt 2 : ℂ) * x / (x - (ge_R : ℂ)) := by
+    dsimp only [w]; field_simp [hden]
+    linear_combination x * hRadd_r - hrR
+  have f3 : w - (ge_R : ℂ) = 2 * (Real.sqrt 2 : ℂ) * (ge_R : ℂ) / (x - (ge_R : ℂ)) := by
+    dsimp only [w]; field_simp [hden]
+    linear_combination hR1
+  have f4 : w + (ge_R : ℂ) = 2 * (ge_R : ℂ) * (x - 1) / (x - (ge_R : ℂ)) := by
+    dsimp only [w]; field_simp [hden]
+    linear_combination h1subR
+  calc
+    Y ^ 2 = 16 * (Real.sqrt 2 : ℂ) ^ 2 * (ge_R : ℂ) ^ 2 * y ^ 2 / (x - (ge_R : ℂ)) ^ 4 := by
+          dsimp only [Y]; rw [div_pow]; ring
+    _ = 32 * (ge_R : ℂ) ^ 2 * (x ^ 3 - x) / (x - (ge_R : ℂ)) ^ 4 := by rw [hs2, hcub]; ring
+    _ = ((2 * (x + 1)) * (2 * (Real.sqrt 2 : ℂ) * x) * (2 * (Real.sqrt 2 : ℂ) * (ge_R : ℂ)) *
+          (2 * (ge_R : ℂ) * (x - 1))) / (x - (ge_R : ℂ)) ^ 4 := by
+          have : 32 * (ge_R : ℂ) ^ 2 * (x ^ 3 - x) =
+              ((2 * (x + 1)) * (2 * (Real.sqrt 2 : ℂ) * x) * (2 * (Real.sqrt 2 : ℂ) * (ge_R : ℂ)) *
+              (2 * (ge_R : ℂ) * (x - 1))) := by
+            calc
+              32 * (ge_R : ℂ) ^ 2 * (x ^ 3 - x) = 16 * 2 * (ge_R : ℂ) ^ 2 * (x ^ 3 - x) := by ring
+              _ = 16 * (Real.sqrt 2 : ℂ) ^ 2 * (ge_R : ℂ) ^ 2 * (x ^ 3 - x) := by rw [hs2]
+              _ = _ := by ring
+          rw [this]
+    _ = (w - (ge_r : ℂ)) * (w + (ge_r : ℂ)) * ((w - (ge_R : ℂ)) * (w + (ge_R : ℂ))) := by
+          rw [f1, f2, f3, f4]; field_simp [hden]
+    _ = (w ^ 2 - (ge_r : ℂ) ^ 2) * (w ^ 2 - (ge_R : ℂ) ^ 2) := by ring
+
+private lemma ge_quartic_inv_eq_of_cubic {x y : ℂ} (hcub : y ^ 2 = x ^ 3 - x)
+    (hx : (ge_R : ℂ) * x + 1 ≠ 0) :
+    let w' : ℂ := (x - (ge_R : ℂ)) / ((ge_R : ℂ) * x + 1)
+    let Y' : ℂ := 4 * (Real.sqrt 2 : ℂ) * (ge_R : ℂ) * y / ((ge_R : ℂ) * x + 1) ^ 2
+    Y' ^ 2 = (w' ^ 2 - (ge_r : ℂ) ^ 2) * (w' ^ 2 - (ge_R : ℂ) ^ 2) := by
+  intro w' Y'
+  have hrR : (ge_r : ℂ) * (ge_R : ℂ) = 1 := ge_r_mul_R_c
+  have hs2 : (Real.sqrt 2 : ℂ) ^ 2 = 2 := ge_sqrt2_sq_c
+  have hR1 : (ge_R : ℂ) ^ 2 + 1 = 2 * (Real.sqrt 2 : ℂ) * (ge_R : ℂ) := ge_R_sq_add_one_c
+  by_cases hxR : x = (ge_R : ℂ)
+  · subst hxR
+    have hw'0 : w' = 0 := by simp [w']
+    have hy2 : y ^ 2 = 2 * (ge_R : ℂ) ^ 2 := by
+      have h1 : ((ge_R : ℂ) ^ 2 - 1) = 2 * (ge_R : ℂ) := by
+        have : ge_R ^ 2 - 1 = 2 * ge_R := by
+          unfold ge_R; have hsq : Real.sqrt 2 ^ 2 = 2 := Real.sq_sqrt (by norm_num); nlinarith
+        exact_mod_cast this
+      calc
+        y ^ 2 = (ge_R : ℂ) ^ 3 - (ge_R : ℂ) := hcub
+        _ = (ge_R : ℂ) * ((ge_R : ℂ) ^ 2 - 1) := by ring
+        _ = (ge_R : ℂ) * (2 * (ge_R : ℂ)) := by rw [h1]
+        _ = 2 * (ge_R : ℂ) ^ 2 := by ring
+    rw [hw'0]
+    dsimp only [Y']
+    rw [← sq, hR1]
+    have hRne : (ge_R : ℂ) ≠ 0 := Complex.ofReal_ne_zero.2 ge_R_pos.ne'
+    have hsne : (Real.sqrt 2 : ℂ) ≠ 0 :=
+      Complex.ofReal_ne_zero.2 (Real.sqrt_pos.2 (by norm_num : (0 : ℝ) < 2)).ne'
+    calc
+      (4 * (Real.sqrt 2 : ℂ) * (ge_R : ℂ) * y / (2 * (Real.sqrt 2 : ℂ) * (ge_R : ℂ)) ^ 2) ^ 2
+          = 16 * (Real.sqrt 2 : ℂ) ^ 2 * (ge_R : ℂ) ^ 2 * y ^ 2 /
+              (16 * (Real.sqrt 2 : ℂ) ^ 4 * (ge_R : ℂ) ^ 4) := by ring
+      _ = 16 * 2 * (ge_R : ℂ) ^ 2 * (2 * (ge_R : ℂ) ^ 2) / (16 * (2 ^ 2) * (ge_R : ℂ) ^ 4) := by
+            rw [show (Real.sqrt 2 : ℂ) ^ 4 = ((Real.sqrt 2 : ℂ) ^ 2) ^ 2 by ring, hs2, hy2]
+      _ = 1 := by field_simp [hRne]
+      _ = ((0 : ℂ) ^ 2 - (ge_r : ℂ) ^ 2) * ((0 : ℂ) ^ 2 - (ge_R : ℂ) ^ 2) := by
+            calc
+              1 = ((ge_r : ℂ) * (ge_R : ℂ)) ^ 2 := by rw [hrR, one_pow]
+              _ = ((0 : ℂ) ^ 2 - (ge_r : ℂ) ^ 2) * ((0 : ℂ) ^ 2 - (ge_R : ℂ) ^ 2) := by ring
+  · set w : ℂ := ((ge_R : ℂ) * x + 1) / (x - (ge_R : ℂ))
+    set Y : ℂ := 4 * (Real.sqrt 2 : ℂ) * (ge_R : ℂ) * y / (x - (ge_R : ℂ)) ^ 2
+    have hw_ne : w ≠ 0 := div_ne_zero hx (sub_ne_zero.2 hxR)
+    have hw2_ne : w ^ 2 ≠ 0 := pow_ne_zero 2 hw_ne
+    have hw'eq : w' = w⁻¹ := by dsimp only [w', w]; rw [inv_div]
+    have hY'eq : Y' = Y / w ^ 2 := by
+      dsimp only [Y', Y, w]
+      field_simp [hx, sub_ne_zero.2 hxR]
+    have hY2 := ge_quartic_eq_of_cubic hcub hxR
+    have hden : (ge_r : ℂ) ^ 2 * (ge_R : ℂ) ^ 2 = 1 := by
+      rw [← mul_pow, hrR, one_pow]
+    have hY2' : Y ^ 2 = (w ^ 2 - (ge_r : ℂ) ^ 2) * (w ^ 2 - (ge_R : ℂ) ^ 2) := hY2
+    rw [hw'eq, hY'eq]
+    clear_value w Y
+    rw [div_pow, hY2', inv_pow]
+    field_simp
+    linear_combination (1 - w ^ 4) * hden
+
+private lemma ge_circle_pair_mem {t : ℝ} (ht0 : 0 ≤ t) (ht1 : t ≤ 1) :
+    ‖(⟨Real.sqrt (1 - t ^ 2), t⟩ : ℂ)‖ = 1 ∧ ‖(⟨-Real.sqrt (1 - t ^ 2), -t⟩ : ℂ)‖ = 1 := by
+  have hnn : 0 ≤ 1 - t ^ 2 := by nlinarith
+  have h1 : Complex.normSq (⟨Real.sqrt (1 - t ^ 2), t⟩ : ℂ) = 1 := by
+    have hsq := Real.mul_self_sqrt hnn
+    simp only [Complex.normSq_apply]
+    linarith
+  have h2 : Complex.normSq (⟨-Real.sqrt (1 - t ^ 2), -t⟩ : ℂ) = 1 := by
+    have hsq := Real.mul_self_sqrt hnn
+    simp only [Complex.normSq_apply]
+    linarith
+  constructor
+  · have := Complex.normSq_eq_norm_sq (⟨Real.sqrt (1 - t ^ 2), t⟩ : ℂ)
+    rw [h1] at this; nlinarith [norm_nonneg (⟨Real.sqrt (1 - t ^ 2), t⟩ : ℂ)]
+  · have := Complex.normSq_eq_norm_sq (⟨-Real.sqrt (1 - t ^ 2), -t⟩ : ℂ)
+    rw [h2] at this; nlinarith [norm_nonneg (⟨-Real.sqrt (1 - t ^ 2), -t⟩ : ℂ)]
+
+private lemma ge_in_coords_recover {w Y : ℂ} (hQw : ge_Q w ≤ 1)
+    (hY2 : Y ^ 2 = (w ^ 2 - (ge_r : ℂ) ^ 2) * (w ^ 2 - (ge_R : ℂ) ^ 2)) :
+    let S := ge_rhpSqrt ((ge_R : ℂ) ^ 2 - w ^ 2)
+    let uv := Y / (Complex.I * S)
+    let z := (w + uv) / (ge_r : ℂ)
+    let ρ := ‖z‖
+    let u := (((ρ⁻¹ : ℝ) : ℂ) * z)
+    0 < ((ge_R : ℂ) ^ 2 - w ^ 2).re ∧ S ≠ 0 ∧ uv * (Complex.I * S) = Y ∧
+      z ≠ 0 ∧ ‖u‖ = 1 ∧ z = (ρ : ℂ) * u ∧ ge_e0⁻¹ ≤ ρ ∧ ρ ≤ ge_e0 ∧
+      w = (ge_r / 2 : ℂ) * (z + z⁻¹) ∧ uv = (ge_r / 2 : ℂ) * (z - z⁻¹) := by
+  intro S uv z ρ u
+  have hnw : ‖w‖ ≤ 3 / 4 := ge_norm_le_of_Q_le_one hQw
+  have hwR : ‖w‖ < ge_R := lt_of_le_of_lt hnw (by unfold ge_R; linarith [ge_sqrt2_gt_one])
+  have hre : 0 < ((ge_R : ℂ) ^ 2 - w ^ 2).re := ge_re_pos_R_sq_sub hwR
+  have hS_ne : S ≠ 0 := by
+    intro h0
+    have hre0 := congrArg Complex.re h0
+    rw [Complex.zero_re] at hre0
+    linarith [ge_rhpSqrt_re_pos hre]
+  have hIS_ne : Complex.I * S ≠ 0 := mul_ne_zero Complex.I_ne_zero hS_ne
+  have huv_eq : uv * (Complex.I * S) = Y := div_mul_cancel₀ Y hIS_ne
+  have hS2 : S ^ 2 = (ge_R : ℂ) ^ 2 - w ^ 2 := by
+    dsimp only [S]
+    exact ge_rhpSqrt_sq hre
+  have huv2 : uv ^ 2 = w ^ 2 - (ge_r : ℂ) ^ 2 := by
+    dsimp only [uv]
+    have hden : -((ge_R : ℂ) ^ 2 - w ^ 2) ≠ 0 :=
+      neg_ne_zero.2 (by rw [← hS2]; exact pow_ne_zero 2 hS_ne)
+    calc
+      (Y / (Complex.I * S)) ^ 2 = Y ^ 2 / (Complex.I ^ 2 * S ^ 2) := by ring
+      _ = ((w ^ 2 - (ge_r : ℂ) ^ 2) * (w ^ 2 - (ge_R : ℂ) ^ 2)) / (-((ge_R : ℂ) ^ 2 - w ^ 2)) := by
+            rw [Complex.I_sq, hS2, hY2]; ring
+      _ = (w ^ 2 - (ge_r : ℂ) ^ 2) * (-((ge_R : ℂ) ^ 2 - w ^ 2)) / (-((ge_R : ℂ) ^ 2 - w ^ 2)) := by ring
+      _ = w ^ 2 - (ge_r : ℂ) ^ 2 := mul_div_cancel_right₀ _ hden
+  have hprod : (w + uv) * (w - uv) = (ge_r : ℂ) ^ 2 := by
+    linear_combination -huv2
+  have hrne : (ge_r : ℂ) ≠ 0 := Complex.ofReal_ne_zero.2 ge_r_pos.ne'
+  have hz0 : z ≠ 0 := by
+    intro h0
+    have hwuv : w + uv = 0 := by
+      dsimp only [z] at h0
+      exact (div_eq_zero_iff.1 h0).resolve_right hrne
+    rw [hwuv, zero_mul] at hprod
+    exact pow_ne_zero 2 hrne hprod.symm
+  have hρpos : 0 < ρ := norm_pos_iff.2 hz0
+  have hu : ‖u‖ = 1 := by
+    dsimp only [u]
+    rw [norm_mul, Complex.norm_real, Real.norm_eq_abs, abs_of_pos (inv_pos.2 hρpos)]
+    exact inv_mul_cancel₀ hρpos.ne'
+  have hzu : z = (ρ : ℂ) * u := by
+    dsimp only [u]
+    rw [← mul_assoc, ← Complex.ofReal_mul, mul_inv_cancel₀ hρpos.ne', Complex.ofReal_one, one_mul]
+  have hzinv : z⁻¹ = (w - uv) / (ge_r : ℂ) := by
+    apply inv_eq_of_mul_eq_one_right
+    dsimp only [z]
+    rw [div_mul_div_comm, hprod, ← sq, div_self (pow_ne_zero 2 hrne)]
+  have hw_rec : w = (ge_r / 2 : ℂ) * (z + z⁻¹) := by
+    dsimp only [z]
+    rw [hzinv]
+    field_simp [hrne]
+    ring
+  have huv_rec : uv = (ge_r / 2 : ℂ) * (z - z⁻¹) := by
+    dsimp only [z]
+    rw [hzinv]
+    field_simp [hrne]
+    ring
+  have hstar : star u = u⁻¹ := ge_star_eq_inv hu
+  have hw_ell : w = (ge_r / 2 : ℂ) * ((ρ : ℂ) * u + ((ρ⁻¹ : ℝ) : ℂ) * star u) := by
+    rw [hw_rec, hzu, hstar, mul_inv, Complex.ofReal_inv]
+  have hρ_bnds : ge_e0⁻¹ ≤ ρ ∧ ρ ≤ ge_e0 := by
+    rw [hw_ell] at hQw
+    exact (ge_Q_ellipse_iff hρpos hu).1 hQw
+  exact ⟨hre, hS_ne, huv_eq, hz0, hu, hzu, hρ_bnds.1, hρ_bnds.2, hw_rec, huv_rec⟩
+
+private lemma ge_psiIn_spec {w Y : ℂ} (hQw : ge_Q w ≤ 1)
+    (hY2 : Y ^ 2 = (w ^ 2 - (ge_r : ℂ) ^ 2) * (w ^ 2 - (ge_R : ℂ) ^ 2)) :
+    ge_psiIn w Y ∈ segreT2 ∧ gaussE_phi (ge_psiIn w Y) = ge_quarticToProj w Y := by
+  obtain ⟨hre, _, huv_eq, hz0, hu, hzu, hρ1, hρ2, hw_rec, huv_rec⟩ :=
+    ge_in_coords_recover hQw hY2
+  set S := ge_rhpSqrt ((ge_R : ℂ) ^ 2 - w ^ 2)
+  set uv := Y / (Complex.I * S)
+  set z := (w + uv) / (ge_r : ℂ)
+  set ρ := ‖z‖
+  set u := (((ρ⁻¹ : ℝ) : ℂ) * z)
+  set t := (ρ - ge_e0⁻¹) / (ge_e0 - ge_e0⁻¹)
+  have hden : 0 < ge_e0 - ge_e0⁻¹ := sub_pos.2 (lt_trans ge_e0_inv_lt_one ge_e0_gt_one)
+  have ht0 : 0 ≤ t := div_nonneg (sub_nonneg.2 hρ1) hden.le
+  have ht1 : t ≤ 1 := by rw [div_le_one hden]; linarith
+  have hq : ‖(⟨Real.sqrt (1 - t ^ 2), t⟩ : ℂ)‖ = 1 := (ge_circle_pair_mem ht0 ht1).1
+  have hmem : ge_psiIn w Y ∈ segreT2 := by
+    intro i; fin_cases i
+    · exact hu
+    · exact hq
+  refine ⟨hmem, ?_⟩
+  have hquad := (ge_phi_eq_on_quadrants hmem).1
+    ⟨by dsimp only [ge_psiIn, Matrix.cons_val_one]; exact Real.sqrt_nonneg _, ht0⟩
+  rw [hquad]
+  have hρ_eq : (1 - t) * ge_e0⁻¹ + t * ge_e0 = ρ := by
+    have h1 : 1 - t = (ge_e0 - ρ) / (ge_e0 - ge_e0⁻¹) := by
+      dsimp only [t]
+      rw [one_sub_div hden.ne']
+      ring
+    calc
+      (1 - t) * ge_e0⁻¹ + t * ge_e0
+          = ((ge_e0 - ρ) / (ge_e0 - ge_e0⁻¹)) * ge_e0⁻¹ +
+              ((ρ - ge_e0⁻¹) / (ge_e0 - ge_e0⁻¹)) * ge_e0 := by rw [h1]
+      _ = ((ge_e0 - ρ) * ge_e0⁻¹ + (ρ - ge_e0⁻¹) * ge_e0) / (ge_e0 - ge_e0⁻¹) := by ring
+      _ = ρ * (ge_e0 - ge_e0⁻¹) / (ge_e0 - ge_e0⁻¹) := by ring
+      _ = ρ := mul_div_cancel_right₀ ρ hden.ne'
+  simp only [ge_q1, ge_psiIn, Matrix.cons_val_zero, Matrix.cons_val_one]
+  change ge_quarticToProj
+      ((ge_r / 2 : ℂ) * ((((1 - t) * ge_e0⁻¹ + t * ge_e0 : ℝ) : ℂ) * u +
+        ((((1 - t) * ge_e0⁻¹ + t * ge_e0 : ℝ) : ℂ) * u)⁻¹))
+      ((ge_r / 2 : ℂ) * ((((1 - t) * ge_e0⁻¹ + t * ge_e0 : ℝ) : ℂ) * u -
+        ((((1 - t) * ge_e0⁻¹ + t * ge_e0 : ℝ) : ℂ) * u)⁻¹) *
+        (Complex.I * ge_rhpSqrt ((ge_R : ℂ) ^ 2 -
+          ((ge_r / 2 : ℂ) * ((((1 - t) * ge_e0⁻¹ + t * ge_e0 : ℝ) : ℂ) * u +
+            ((((1 - t) * ge_e0⁻¹ + t * ge_e0 : ℝ) : ℂ) * u)⁻¹)) ^ 2))) =
+    ge_quarticToProj w Y
+  rw [hρ_eq, ← hzu, ← hw_rec, ← huv_rec, huv_eq]
+
+private lemma ge_psiOut_spec {w' Y' : ℂ} (hQw : ge_Q w' ≤ 1)
+    (hY2 : Y' ^ 2 = (w' ^ 2 - (ge_r : ℂ) ^ 2) * (w' ^ 2 - (ge_R : ℂ) ^ 2)) :
+    let S' := ge_rhpSqrt ((ge_R : ℂ) ^ 2 - w' ^ 2)
+    let z' := (w' + Y' / (Complex.I * S')) / (ge_r : ℂ)
+    ge_psiOut w' Y' ∈ segreT2 ∧ gaussE_phi (ge_psiOut w' Y') = ge_outToProj z' := by
+  intro S' z'
+  obtain ⟨_, _, _, hz0, hu0, hzu, hρ1, hρ2, _, _⟩ := ge_in_coords_recover hQw hY2
+  set ρ' := ‖z'‖
+  set u0 := (((ρ'⁻¹ : ℝ) : ℂ) * z')
+  set u := star u0
+  set t := (ge_e0 - ρ') / (ge_e0 - ge_e0⁻¹)
+  have hden : 0 < ge_e0 - ge_e0⁻¹ := sub_pos.2 (lt_trans ge_e0_inv_lt_one ge_e0_gt_one)
+  have ht0 : 0 ≤ t := div_nonneg (sub_nonneg.2 hρ2) hden.le
+  have ht1 : t ≤ 1 := by rw [div_le_one hden]; linarith
+  have hu : ‖u‖ = 1 := by simpa [u, norm_star] using hu0
+  have hq : ‖(⟨-Real.sqrt (1 - t ^ 2), -t⟩ : ℂ)‖ = 1 := (ge_circle_pair_mem ht0 ht1).2
+  have hmem : ge_psiOut w' Y' ∈ segreT2 := by
+    intro i; fin_cases i
+    · exact hu
+    · exact hq
+  refine ⟨hmem, ?_⟩
+  have hquad := (ge_phi_eq_on_quadrants hmem).2.2.1
+    ⟨by dsimp only [ge_psiOut, Matrix.cons_val_one]; exact neg_nonpos.2 (Real.sqrt_nonneg _),
+      by dsimp only [ge_psiOut, Matrix.cons_val_one]; exact neg_nonpos.2 ht0⟩
+  rw [hquad]
+  have hρ_eq : (1 - t) * ge_e0 + t * ge_e0⁻¹ = ρ' := by
+    have h1 : 1 - t = (ρ' - ge_e0⁻¹) / (ge_e0 - ge_e0⁻¹) := by
+      dsimp only [t]
+      rw [one_sub_div hden.ne']
+      ring
+    calc
+      (1 - t) * ge_e0 + t * ge_e0⁻¹
+          = ((ρ' - ge_e0⁻¹) / (ge_e0 - ge_e0⁻¹)) * ge_e0 +
+              ((ge_e0 - ρ') / (ge_e0 - ge_e0⁻¹)) * ge_e0⁻¹ := by rw [h1]
+      _ = ((ρ' - ge_e0⁻¹) * ge_e0 + (ge_e0 - ρ') * ge_e0⁻¹) / (ge_e0 - ge_e0⁻¹) := by ring
+      _ = ρ' * (ge_e0 - ge_e0⁻¹) / (ge_e0 - ge_e0⁻¹) := by ring
+      _ = ρ' := mul_div_cancel_right₀ ρ' hden.ne'
+  simp only [ge_q3, ge_psiOut, Matrix.cons_val_zero, Matrix.cons_val_one, neg_neg]
+  change ge_outToProj ((((1 - t) * ge_e0 + t * ge_e0⁻¹ : ℝ) : ℂ) * star (star u0)) =
+    ge_outToProj z'
+  rw [hρ_eq, star_involutive, ← hzu]
+
+private lemma ge_psiAnn_spec {w Y : ℂ} (hQw : 1 < ge_Q w) (hw0 : w ≠ 0) (hQwinv : 1 < ge_Q w⁻¹)
+    (hY2 : Y ^ 2 = (w ^ 2 - (ge_r : ℂ) ^ 2) * (w ^ 2 - (ge_R : ℂ) ^ 2)) :
+    ge_psiAnn w Y ∈ segreT2 ∧ gaussE_phi (ge_psiAnn w Y) = ge_quarticToProj w Y := by
+  set lam : ℝ := Real.sqrt (ge_Q w)
+  have hQpos : 0 < ge_Q w := lt_trans zero_lt_one hQw
+  have hlam : 1 < lam := by
+    rw [← Real.sqrt_one]
+    exact Real.sqrt_lt_sqrt (by norm_num) hQw
+  have hlam2 : lam ^ 2 = ge_Q w := Real.sq_sqrt hQpos.le
+  set z0 : ℂ := (((lam⁻¹ : ℝ) : ℂ) * w)
+  have hz0_Q : ge_Q z0 = 1 := by
+    dsimp only [z0]
+    rw [ge_Q_smul, inv_pow, hlam2, inv_mul_cancel₀ hQpos.ne']
+  obtain ⟨hzB, hzA⟩ := ge_norm_bounds_of_Q_eq_one hz0_Q
+  have hzpos : 0 < ‖z0‖ := lt_of_lt_of_le ge_ellB_pos hzB
+  have hns : Complex.normSq z0 = ‖z0‖ ^ 2 := Complex.normSq_eq_norm_sq z0
+  have hinv_gt : 1 < (Complex.normSq z0)⁻¹ := by
+    rw [hns, one_lt_inv₀ (sq_pos_of_pos hzpos)]
+    nlinarith
+  have hw_eq : w = (lam : ℂ) * z0 := by
+    dsimp only [z0]
+    rw [← mul_assoc, ← Complex.ofReal_mul, mul_inv_cancel₀ (by linarith), Complex.ofReal_one, one_mul]
+  have hz0_ne : z0 ≠ 0 := by intro h; rw [h, norm_zero] at hzpos; exact lt_irrefl _ hzpos
+  have hwinv_Q : ge_Q w⁻¹ = 1 / (lam * Complex.normSq z0) ^ 2 := by
+    have hwinv : w⁻¹ = (((lam * Complex.normSq z0)⁻¹ : ℝ) : ℂ) * star z0 := by
+      clear_value z0
+      have hc : (Complex.normSq z0 : ℂ) = z0 * star z0 := by rw [Complex.star_def, Complex.mul_conj]
+      rw [hw_eq, mul_inv, Complex.ofReal_inv, Complex.ofReal_mul, mul_inv, hc]
+      field_simp [hz0_ne, star_ne_zero.2 hz0_ne, Complex.ofReal_ne_zero.2 (by linarith only [hlam] : lam ≠ 0)]
+    rw [hwinv, ge_Q_smul, ge_Q_star, hz0_Q, mul_one, inv_pow, one_div]
+  have hcs_pos : 0 < Complex.normSq z0 := Complex.normSq_pos.2 hz0_ne
+  have hlam_ns : lam * Complex.normSq z0 < 1 := by
+    have hsq : (lam * Complex.normSq z0) ^ 2 < 1 := by
+      rw [hwinv_Q, one_lt_div (sq_pos_of_pos (mul_pos (by linarith only [hlam]) hcs_pos))] at hQwinv
+      exact hQwinv
+    nlinarith only [hsq, hlam, hcs_pos]
+  have hlam_lt_inv : lam < (Complex.normSq z0)⁻¹ := by
+    rw [inv_eq_one_div, lt_div_iff₀ hcs_pos]
+    linarith only [hlam_ns]
+  set tpos : ℝ := (lam - 1) / ((Complex.normSq z0)⁻¹ - 1)
+  have hden : 0 < (Complex.normSq z0)⁻¹ - 1 := sub_pos.2 hinv_gt
+  have htpos0 : 0 ≤ tpos := div_nonneg (by linarith only [hlam]) hden.le
+  have htpos1 : tpos ≤ 1 := by rw [div_le_one hden]; linarith only [hlam_lt_inv]
+  have hQeq : (z0.re / ge_ellA) ^ 2 + (z0.im / ge_ellB) ^ 2 = 1 := hz0_Q
+  have hu_pos : ‖(⟨z0.re / ge_ellA, z0.im / ge_ellB⟩ : ℂ)‖ = 1 := by
+    have hns_u : Complex.normSq (⟨z0.re / ge_ellA, z0.im / ge_ellB⟩ : ℂ) = 1 := by
+      rw [Complex.normSq_apply, ← sq, ← sq]; exact hQeq
+    have hsq := Complex.normSq_eq_norm_sq (⟨z0.re / ge_ellA, z0.im / ge_ellB⟩ : ℂ)
+    rw [hns_u] at hsq; nlinarith only [hsq, norm_nonneg (⟨z0.re / ge_ellA, z0.im / ge_ellB⟩ : ℂ)]
+  have hu_neg : ‖(⟨z0.re / ge_ellA, -z0.im / ge_ellB⟩ : ℂ)‖ = 1 := by
+    have hns_u : Complex.normSq (⟨z0.re / ge_ellA, -z0.im / ge_ellB⟩ : ℂ) = 1 := by
+      rw [Complex.normSq_apply, ← sq, ← sq, neg_div, neg_sq]; exact hQeq
+    have hsq := Complex.normSq_eq_norm_sq (⟨z0.re / ge_ellA, -z0.im / ge_ellB⟩ : ℂ)
+    rw [hns_u] at hsq; nlinarith only [hsq, norm_nonneg (⟨z0.re / ge_ellA, -z0.im / ge_ellB⟩ : ℂ)]
+  have hc0 : ge_c0 ≠ 0 := by linarith only [ge_c0_gt_one]
+  have hzbnd_pos : ge_zbnd (⟨z0.re / ge_ellA, z0.im / ge_ellB⟩ : ℂ) = z0 := by
+    have ha := ge_zbnd_re_im (⟨z0.re / ge_ellA, z0.im / ge_ellB⟩ : ℂ)
+    apply Complex.ext
+    · rw [ha.1]; simp only [ge_ellA]; field_simp [ge_r_pos.ne', hc0]
+    · rw [ha.2]; simp only [ge_ellB]; field_simp [ge_r_pos.ne', ge_s0_pos.ne']
+  have hzbnd_neg : ge_zbnd (⟨z0.re / ge_ellA, -z0.im / ge_ellB⟩ : ℂ) = star z0 := by
+    have ha := ge_zbnd_re_im (⟨z0.re / ge_ellA, -z0.im / ge_ellB⟩ : ℂ)
+    apply Complex.ext
+    · rw [ha.1, ge_star_re]; simp only [ge_ellA]; field_simp [ge_r_pos.ne', hc0]
+    · rw [ha.2, ge_star_im]; simp only [ge_ellB]; field_simp [ge_r_pos.ne', ge_s0_pos.ne']
+  have hlam_eq1 : (1 - tpos) + tpos / Complex.normSq z0 = lam := by
+    dsimp only [tpos]
+    have h1m : 1 - Complex.normSq z0 ≠ 0 := by
+      have := hinv_gt
+      rw [one_lt_inv₀ hcs_pos] at this
+      linarith only [this]
+    field_simp [hden.ne', hcs_pos.ne', h1m]
+    ring
+  have hnw : ‖w‖ = lam * ‖z0‖ := by
+    rw [hw_eq, norm_mul, Complex.norm_real, Real.norm_eq_abs, abs_of_pos (by linarith only [hlam])]
+  have hwB : ge_ellB ≤ ‖w‖ := by rw [hnw]; nlinarith only [hlam, hzB, ge_ellB_pos]
+  have hw_Binv : ‖w‖ ≤ ge_ellB⁻¹ := by
+    have h1 : ‖w‖ ≤ ‖z0‖⁻¹ := by
+      rw [hnw]
+      have hlt : lam < (‖z0‖ ^ 2)⁻¹ := by rwa [← hns]
+      calc
+        lam * ‖z0‖ ≤ (‖z0‖ ^ 2)⁻¹ * ‖z0‖ := mul_le_mul_of_nonneg_right hlt.le hzpos.le
+        _ = ‖z0‖⁻¹ := by field_simp [hzpos.ne']
+    exact h1.trans ((inv_le_inv₀ hzpos ge_ellB_pos).2 hzB)
+  have hwR : ‖w‖ < ge_R := lt_of_le_of_lt hw_Binv ge_ellB_inv_lt_R
+  have hre1 : 0 < (1 - (ge_r : ℂ) ^ 2 / w ^ 2).re := ge_re_pos_one_sub_r_div hwB
+  have hre2 : 0 < (1 - w ^ 2 / (ge_R : ℂ) ^ 2).re := ge_re_pos_one_sub_div_R hwR
+  have hYann2 : (ge_annulusY w) ^ 2 = Y ^ 2 := by
+    rw [hY2]
+    unfold ge_annulusY
+    calc
+      (Complex.I * (ge_R : ℂ) * w * ge_rhpSqrt (1 - (ge_r : ℂ) ^ 2 / w ^ 2) *
+          ge_rhpSqrt (1 - w ^ 2 / (ge_R : ℂ) ^ 2)) ^ 2
+          = (-1) * (ge_R : ℂ) ^ 2 * w ^ 2 * (1 - (ge_r : ℂ) ^ 2 / w ^ 2) *
+              (1 - w ^ 2 / (ge_R : ℂ) ^ 2) := by
+              rw [mul_pow, mul_pow, mul_pow, mul_pow, Complex.I_sq, ge_rhpSqrt_sq hre1,
+                ge_rhpSqrt_sq hre2]
+      _ = (w ^ 2 - (ge_r : ℂ) ^ 2) * (w ^ 2 - (ge_R : ℂ) ^ 2) := by
+            have hRne : (ge_R : ℂ) ≠ 0 := Complex.ofReal_ne_zero.2 ge_R_pos.ne'
+            field_simp [hw0, hRne]
+            ring
+  have hYann_ne : ge_annulusY w ≠ 0 := by
+    intro h0
+    rw [h0, zero_pow two_ne_zero, hY2] at hYann2
+    rcases mul_eq_zero.1 hYann2.symm with hw_eq_r | hw_eq_R
+    · have hnorm_eq : ‖w ^ 2‖ = ‖(ge_r : ℂ) ^ 2‖ := by rw [sub_eq_zero.1 hw_eq_r]
+      rw [norm_pow, norm_pow, Complex.norm_real, Real.norm_eq_abs, abs_of_pos ge_r_pos] at hnorm_eq
+      have : ‖w‖ = ge_r := by nlinarith only [hnorm_eq, norm_nonneg w, ge_r_pos]
+      linarith only [this, ge_ellB_gt_r, hwB]
+    · have hnorm_eq : ‖w ^ 2‖ = ‖(ge_R : ℂ) ^ 2‖ := by rw [sub_eq_zero.1 hw_eq_R]
+      rw [norm_pow, norm_pow, Complex.norm_real, Real.norm_eq_abs, abs_of_pos ge_R_pos] at hnorm_eq
+      have : ‖w‖ = ge_R := by nlinarith only [hnorm_eq, norm_nonneg w, ge_R_pos]
+      linarith only [this, hwR]
+  have hquot : Y / ge_annulusY w = 1 ∨ Y / ge_annulusY w = -1 := by
+    have hmul : (Y / ge_annulusY w - 1) * (Y / ge_annulusY w + 1) = 0 := by
+      have hsq : (Y / ge_annulusY w) ^ 2 = 1 := by
+        rw [div_pow, ← hYann2, div_self (pow_ne_zero 2 hYann_ne)]
+      linear_combination hsq
+    rcases mul_eq_zero.1 hmul with h1 | h1
+    · left; exact sub_eq_zero.1 h1
+    · right; exact eq_neg_of_add_eq_zero_left h1
+  dsimp only [ge_psiAnn]
+  split_ifs with hsgn
+  · have hY_eq : Y = ge_annulusY w := by
+      rcases hquot with h1 | h1
+      · exact (div_eq_one_iff_eq hYann_ne).1 h1
+      · rw [h1] at hsgn; simp at hsgn; linarith only [hsgn]
+    have hq : ‖(⟨-tpos, Real.sqrt (1 - tpos ^ 2)⟩ : ℂ)‖ = 1 := by
+      have hnn : 0 ≤ 1 - tpos ^ 2 := by nlinarith only [htpos0, htpos1]
+      have hsq_r := Real.mul_self_sqrt hnn
+      have hns1 : Complex.normSq (⟨-tpos, Real.sqrt (1 - tpos ^ 2)⟩ : ℂ) = 1 := by
+        rw [Complex.normSq_apply]; linarith only [hsq_r]
+      have hsq := Complex.normSq_eq_norm_sq (⟨-tpos, Real.sqrt (1 - tpos ^ 2)⟩ : ℂ)
+      rw [hns1] at hsq; nlinarith only [hsq, norm_nonneg (⟨-tpos, Real.sqrt (1 - tpos ^ 2)⟩ : ℂ)]
+    have hmem : ![⟨z0.re / ge_ellA, z0.im / ge_ellB⟩,
+        ⟨-tpos, Real.sqrt (1 - tpos ^ 2)⟩] ∈ segreT2 := by
+      intro i; fin_cases i
+      · exact hu_pos
+      · exact hq
+    refine ⟨hmem, ?_⟩
+    have hquad := (ge_phi_eq_on_quadrants hmem).2.1 ⟨by simp; exact htpos0, by simp⟩
+    rw [hquad]
+    dsimp only [ge_q2, Matrix.cons_val_zero, Matrix.cons_val_one]
+    rw [neg_neg, hzbnd_pos, hlam_eq1, ← hw_eq, hY_eq]
+  · have hY_eq : Y = -ge_annulusY w := by
+      rcases hquot with h1 | h1
+      · rw [h1] at hsgn; simp at hsgn
+      · exact div_eq_iff hYann_ne |>.1 h1 |>.trans (by ring)
+    set t := 1 - tpos
+    have ht0 : 0 ≤ t := by linarith only [htpos1]
+    have ht1 : t ≤ 1 := by linarith only [htpos0]
+    have hq : ‖(⟨t, -Real.sqrt (1 - t ^ 2)⟩ : ℂ)‖ = 1 := by
+      have hnn : 0 ≤ 1 - t ^ 2 := by nlinarith only [ht0, ht1]
+      have hsq_r := Real.mul_self_sqrt hnn
+      have hns1 : Complex.normSq (⟨t, -Real.sqrt (1 - t ^ 2)⟩ : ℂ) = 1 := by
+        rw [Complex.normSq_apply]; simp only [mul_neg, neg_mul, neg_neg]
+        linarith only [hsq_r]
+      have hsq := Complex.normSq_eq_norm_sq (⟨t, -Real.sqrt (1 - t ^ 2)⟩ : ℂ)
+      rw [hns1] at hsq; nlinarith only [hsq, norm_nonneg (⟨t, -Real.sqrt (1 - t ^ 2)⟩ : ℂ)]
+    have hmem : ![⟨z0.re / ge_ellA, -z0.im / ge_ellB⟩,
+        ⟨t, -Real.sqrt (1 - t ^ 2)⟩] ∈ segreT2 := by
+      intro i; fin_cases i
+      · exact hu_neg
+      · exact hq
+    refine ⟨hmem, ?_⟩
+    have hquad := (ge_phi_eq_on_quadrants hmem).2.2.2 ⟨by simp; exact ht0, by simp⟩
+    rw [hquad]
+    have hlam_eq2 : (1 - t) / Complex.normSq (star z0) + t = lam := by
+      rw [show Complex.normSq (star z0) = Complex.normSq z0 from Complex.normSq_conj z0]
+      dsimp only [t]
+      calc
+        (1 - (1 - tpos)) / Complex.normSq z0 + (1 - tpos)
+            = (1 - tpos) + tpos / Complex.normSq z0 := by ring
+        _ = lam := hlam_eq1
+    have hstarw : (lam : ℂ) * star (star z0) = w := by rw [star_involutive, ← hw_eq]
+    dsimp only [ge_q4, Matrix.cons_val_zero, Matrix.cons_val_one]
+    rw [hzbnd_neg, hlam_eq2, hstarw, hY_eq]
+
+theorem gaussE_psi_mapsTo : Set.MapsTo gaussE_psi gaussE segreT2 := by
+  classical
+  intro P hP
+  unfold gaussE_psi
+  by_cases hp22 : P (2, 2) = 0
+  · rw [if_pos hp22]
+    have ht0 : 0 ≤ ge_tInf := by
+      unfold ge_tInf
+      exact div_nonneg (sub_nonneg.2 ge_e0_gt_one.le)
+        (sub_pos.2 (lt_trans ge_e0_inv_lt_one ge_e0_gt_one)).le
+    have ht1 : ge_tInf ≤ 1 := by
+      unfold ge_tInf
+      rw [div_le_one (sub_pos.2 (lt_trans ge_e0_inv_lt_one ge_e0_gt_one))]
+      linarith [ge_e0_inv_lt_one]
+    intro i; fin_cases i
+    · simp
+    · simpa [ge_qInf] using (ge_circle_pair_mem ht0 ht1).2
+  · rw [if_neg hp22]
+    dsimp only
+    by_cases hcase1 : P (0, 2) / P (2, 2) ≠ (ge_R : ℂ) ∧
+        ge_Q (((ge_R : ℂ) * (P (0, 2) / P (2, 2)) + 1) / (P (0, 2) / P (2, 2) - (ge_R : ℂ))) ≤ 1
+    · rw [if_pos hcase1]
+      obtain ⟨_, hcub⟩ := ge_xy_eq_and_cubic hP hp22
+      exact (ge_psiIn_spec hcase1.2 (ge_quartic_eq_of_cubic hcub hcase1.1)).1
+    · rw [if_neg hcase1]
+      by_cases hcase2 : (ge_R : ℂ) * (P (0, 2) / P (2, 2)) + 1 ≠ 0 ∧
+          ge_Q ((P (0, 2) / P (2, 2) - (ge_R : ℂ)) / ((ge_R : ℂ) * (P (0, 2) / P (2, 2)) + 1)) ≤ 1
+      · rw [if_pos hcase2]
+        obtain ⟨_, hcub⟩ := ge_xy_eq_and_cubic hP hp22
+        exact (ge_psiOut_spec hcase2.2 (ge_quartic_inv_eq_of_cubic hcub hcase2.1)).1
+      · rw [if_neg hcase2]
+        obtain ⟨_, hcub⟩ := ge_xy_eq_and_cubic hP hp22
+        set x := P (0, 2) / P (2, 2)
+        set y := P (1, 2) / P (2, 2)
+        set w := ((ge_R : ℂ) * x + 1) / (x - (ge_R : ℂ))
+        have hxR : x ≠ (ge_R : ℂ) := by
+          intro hx
+          apply hcase2
+          have hRx : (ge_R : ℂ) * x + 1 ≠ 0 := by
+            rw [hx, ← sq, ge_R_sq_add_one_c]
+            refine mul_ne_zero (mul_ne_zero (by norm_num) ?_) ?_
+            · exact Complex.ofReal_ne_zero.2 (Real.sqrt_pos.2 (by norm_num : (0 : ℝ) < 2)).ne'
+            · exact Complex.ofReal_ne_zero.2 ge_R_pos.ne'
+          refine ⟨hRx, ?_⟩
+          have hw0 : (x - (ge_R : ℂ)) / ((ge_R : ℂ) * x + 1) = 0 := by rw [hx, sub_self, zero_div]
+          rw [hw0]
+          simp [ge_Q]
+        have hRx : (ge_R : ℂ) * x + 1 ≠ 0 := by
+          intro h0
+          apply hcase1
+          refine ⟨hxR, ?_⟩
+          have hw0 : w = 0 := by dsimp only [w]; rw [h0, zero_div]
+          rw [hw0]
+          simp [ge_Q]
+        have hw0 : w ≠ 0 := div_ne_zero hRx (sub_ne_zero.2 hxR)
+        have hQw1 : 1 < ge_Q w := lt_of_not_ge fun h => hcase1 ⟨hxR, h⟩
+        have hQwinv : 1 < ge_Q w⁻¹ := by
+          have hw_inv : w⁻¹ = (x - (ge_R : ℂ)) / ((ge_R : ℂ) * x + 1) := by dsimp only [w]; rw [inv_div]
+          rw [hw_inv]
+          exact lt_of_not_ge fun h => hcase2 ⟨hRx, h⟩
+        exact (ge_psiAnn_spec hQw1 hw0 hQwinv (ge_quartic_eq_of_cubic hcub hxR)).1
+
+theorem gaussE_phi_psi {P : HSpace 2} (hP : P ∈ gaussE) :
+    gaussE_phi (gaussE_psi P) = P := by
+  classical
+  unfold gaussE_psi
+  by_cases hp22 : P (2, 2) = 0
+  · rw [if_pos hp22]
+    have hPinf := ge_P_eq_inf_of_z2_zero hP hp22
+    have ht0 : 0 ≤ ge_tInf := by
+      unfold ge_tInf
+      exact div_nonneg (sub_nonneg.2 ge_e0_gt_one.le)
+        (sub_pos.2 (lt_trans ge_e0_inv_lt_one ge_e0_gt_one)).le
+    have ht1 : ge_tInf ≤ 1 := by
+      unfold ge_tInf
+      rw [div_le_one (sub_pos.2 (lt_trans ge_e0_inv_lt_one ge_e0_gt_one))]
+      linarith [ge_e0_inv_lt_one]
+    have hmem : ![1, ge_qInf] ∈ segreT2 := by
+      intro i
+      fin_cases i
+      · simp
+      · exact (ge_circle_pair_mem ht0 ht1).2
+    have hquad := (ge_phi_eq_on_quadrants hmem).2.2.1
+      ⟨by dsimp [ge_qInf]; linarith [Real.sqrt_nonneg (1 - ge_tInf ^ 2)], by dsimp [ge_qInf]; linarith⟩
+    rw [hquad]
+    have hρ1 : (1 - ge_tInf) * ge_e0 + ge_tInf * ge_e0⁻¹ = 1 := by
+      have hden : ge_e0 - ge_e0⁻¹ ≠ 0 := (sub_pos.2 (lt_trans ge_e0_inv_lt_one ge_e0_gt_one)).ne'
+      have h : ge_tInf * (ge_e0 - ge_e0⁻¹) = ge_e0 - 1 := div_mul_cancel₀ _ hden
+      linear_combination (-1 : ℝ) * h
+    simp only [ge_q3, ge_qInf, Matrix.cons_val_zero, Matrix.cons_val_one, neg_neg, star_one,
+      mul_one]
+    change ge_outToProj (((1 - ge_tInf) * ge_e0 + ge_tInf * ge_e0⁻¹ : ℝ) : ℂ) = P
+    rw [hρ1, Complex.ofReal_one, ge_outToProj]
+    have hS_ne : ge_rhpSqrt ((ge_R : ℂ) ^ 2 - ((ge_r / 2 : ℂ) * (1 + 1⁻¹)) ^ 2) ≠ 0 := by
+      intro h0
+      have hre := ge_re_pos_R_sq_sub (w := (ge_r : ℂ)) (by
+        rw [Complex.norm_real, Real.norm_eq_abs, abs_of_pos ge_r_pos]
+        unfold ge_r ge_R; linarith [ge_sqrt2_gt_one])
+      have heq : (ge_r / 2 : ℂ) * (1 + 1⁻¹) = (ge_r : ℂ) := by ring
+      rw [heq] at h0
+      have hre0 := congrArg Complex.re h0
+      rw [Complex.zero_re] at hre0
+      linarith [ge_rhpSqrt_re_pos hre]
+    have hc : 2 * (Real.sqrt 2 : ℂ) * Complex.I * 1 * (1 + 1) *
+        ge_rhpSqrt ((ge_R : ℂ) ^ 2 - ((ge_r / 2 : ℂ) * (1 + 1⁻¹)) ^ 2) ≠ 0 := by
+      refine mul_ne_zero (mul_ne_zero (mul_ne_zero (mul_ne_zero (mul_ne_zero (by norm_num) ?_)
+        Complex.I_ne_zero) one_ne_zero) (by norm_num)) hS_ne
+      exact Complex.ofReal_ne_zero.2 (Real.sqrt_pos.2 (by norm_num : (0 : ℝ) < 2)).ne'
+    rw [hPinf, ← ret_projPt_smul hc ![0, 1, 0]]
+    congr 1
+    refine ge_vec3_ext ?_ ?_ ?_ <;> simp
+  · rw [if_neg hp22]
+    dsimp only
+    by_cases hcase1 : P (0, 2) / P (2, 2) ≠ (ge_R : ℂ) ∧
+        ge_Q (((ge_R : ℂ) * (P (0, 2) / P (2, 2)) + 1) / (P (0, 2) / P (2, 2) - (ge_R : ℂ))) ≤ 1
+    · rw [if_pos hcase1]
+      obtain ⟨hPxy, hcub⟩ := ge_xy_eq_and_cubic hP hp22
+      rw [(ge_psiIn_spec hcase1.2 (ge_quartic_eq_of_cubic hcub hcase1.1)).2,
+        ge_quarticToProj_eq_xy hcase1.1, ← hPxy]
+    · rw [if_neg hcase1]
+      by_cases hcase2 : (ge_R : ℂ) * (P (0, 2) / P (2, 2)) + 1 ≠ 0 ∧
+          ge_Q ((P (0, 2) / P (2, 2) - (ge_R : ℂ)) / ((ge_R : ℂ) * (P (0, 2) / P (2, 2)) + 1)) ≤ 1
+      · rw [if_pos hcase2]
+        obtain ⟨hPxy, hcub⟩ := ge_xy_eq_and_cubic hP hp22
+        set x := P (0, 2) / P (2, 2)
+        set y := P (1, 2) / P (2, 2)
+        set w' := (x - (ge_R : ℂ)) / ((ge_R : ℂ) * x + 1)
+        set Y' := 4 * (Real.sqrt 2 : ℂ) * (ge_R : ℂ) * y / ((ge_R : ℂ) * x + 1) ^ 2
+        have hY'2 := ge_quartic_inv_eq_of_cubic hcub hcase2.1
+        rw [(ge_psiOut_spec hcase2.2 hY'2).2]
+        obtain ⟨_, _, _, hz'0, _, _, _, _, hw'_rec, huv'_rec⟩ := ge_in_coords_recover hcase2.2 hY'2
+        set S' := ge_rhpSqrt ((ge_R : ℂ) ^ 2 - w' ^ 2)
+        set z' := (w' + Y' / (Complex.I * S')) / (ge_r : ℂ)
+        have hz'1 : z' ≠ 1 := by
+          intro hz1
+          have hw'r : w' = (ge_r : ℂ) := by rw [hw'_rec, hz1]; ring
+          have hcontra : x - (ge_R : ℂ) = (ge_r : ℂ) * ((ge_R : ℂ) * x + 1) := by
+            dsimp only [w'] at hw'r
+            exact (div_eq_iff hcase2.1).1 hw'r
+          have hbad : (ge_r : ℂ) + (ge_R : ℂ) = 0 := by
+            linear_combination (-1 : ℂ) * hcontra - x * ge_r_mul_R_c
+          have hreal : ge_r + ge_R = 0 := by exact_mod_cast hbad
+          linarith [ge_r_pos, ge_R_pos]
+        rw [ge_outToProj_eq_inv hz'0 hz'1, ← hw'_rec]
+        have hY'_eq : (ge_r / 2 : ℂ) * (z' - z'⁻¹) * (Complex.I * S') = Y' := by
+          rw [← huv'_rec]
+          exact div_mul_cancel₀ Y' (mul_ne_zero Complex.I_ne_zero (by
+            have hnw : ‖w'‖ ≤ 3 / 4 := ge_norm_le_of_Q_le_one hcase2.2
+            have hwR : ‖w'‖ < ge_R := lt_of_le_of_lt hnw (by unfold ge_R; linarith [ge_sqrt2_gt_one])
+            intro h0
+            have hre0 := congrArg Complex.re h0
+            rw [Complex.zero_re] at hre0
+            linarith [ge_rhpSqrt_re_pos (ge_re_pos_R_sq_sub hwR)]))
+        rw [hY'_eq, ge_invProj_eq_xy hcase2.1, ← hPxy]
+      · rw [if_neg hcase2]
+        obtain ⟨hPxy, hcub⟩ := ge_xy_eq_and_cubic hP hp22
+        set x := P (0, 2) / P (2, 2)
+        set y := P (1, 2) / P (2, 2)
+        set w := ((ge_R : ℂ) * x + 1) / (x - (ge_R : ℂ))
+        have hxR : x ≠ (ge_R : ℂ) := by
+          intro hx; apply hcase2
+          have hRx : (ge_R : ℂ) * x + 1 ≠ 0 := by
+            rw [hx, ← sq, ge_R_sq_add_one_c]
+            refine mul_ne_zero (mul_ne_zero (by norm_num) ?_) ?_
+            · exact Complex.ofReal_ne_zero.2 (Real.sqrt_pos.2 (by norm_num : (0 : ℝ) < 2)).ne'
+            · exact Complex.ofReal_ne_zero.2 ge_R_pos.ne'
+          refine ⟨hRx, ?_⟩
+          have hw0 : (x - (ge_R : ℂ)) / ((ge_R : ℂ) * x + 1) = 0 := by rw [hx, sub_self, zero_div]
+          rw [hw0]; simp [ge_Q]
+        have hRx : (ge_R : ℂ) * x + 1 ≠ 0 := by
+          intro h0; apply hcase1
+          refine ⟨hxR, ?_⟩
+          have hw0 : w = 0 := by dsimp only [w]; rw [h0, zero_div]
+          rw [hw0]; simp [ge_Q]
+        have hw0 : w ≠ 0 := div_ne_zero hRx (sub_ne_zero.2 hxR)
+        have hQw1 : 1 < ge_Q w := lt_of_not_ge fun h => hcase1 ⟨hxR, h⟩
+        have hQwinv : 1 < ge_Q w⁻¹ := by
+          have hw_inv : w⁻¹ = (x - (ge_R : ℂ)) / ((ge_R : ℂ) * x + 1) := by dsimp only [w]; rw [inv_div]
+          rw [hw_inv]
+          exact lt_of_not_ge fun h => hcase2 ⟨hRx, h⟩
+        rw [(ge_psiAnn_spec hQw1 hw0 hQwinv (ge_quartic_eq_of_cubic hcub hxR)).2,
+          ge_quarticToProj_eq_xy hxR, ← hPxy]
+
+theorem gaussE_psi_phi {p : Fin 2 → ℂ} (hp : p ∈ segreT2) :
+    gaussE_psi (gaussE_phi p) = p := by
+  classical
+  have hu : ‖p 0‖ = 1 := hp 0
+  have hq : ‖p 1‖ = 1 := hp 1
+  have hquad := ge_phi_eq_on_quadrants hp
+  by_cases hq1 : 0 ≤ (p 1).re ∧ 0 ≤ (p 1).im
+  · -- Case 1: Q1 (includes q = 1 and q = I)
+    rw [hquad.1 hq1]
+    set t : ℝ := (p 1).im
+    set ρ : ℝ := (1 - t) * ge_e0⁻¹ + t * ge_e0
+    have him_le : (p 1).im ≤ 1 := (Complex.im_le_norm (p 1)).trans hq.le
+    have hρ1 : ge_e0⁻¹ ≤ ρ := by dsimp only [ρ]; nlinarith [hq1.2, ge_e0_inv_lt_one, ge_e0_gt_one]
+    have hρ2 : ρ ≤ ge_e0 := by dsimp only [ρ]; nlinarith [hq1.2, ge_e0_inv_lt_one, ge_e0_gt_one]
+    obtain ⟨_, hnz, hQw, _, hwR, hre, _⟩ := ge_in_bounds hu hρ1 hρ2
+    set z : ℂ := (ρ : ℂ) * p 0
+    set w : ℂ := (ge_r / 2 : ℂ) * (z + z⁻¹)
+    set uv : ℂ := (ge_r / 2 : ℂ) * (z - z⁻¹)
+    set Y : ℂ := uv * (Complex.I * ge_rhpSqrt ((ge_R : ℂ) ^ 2 - w ^ 2))
+    have hw_neR : w ≠ (ge_R : ℂ) := fun h => by
+      rw [h, Complex.norm_real, Real.norm_eq_abs, abs_of_pos ge_R_pos] at hwR; linarith
+    obtain ⟨hp22, hxR, hwx, hYx⟩ := ge_recover_wY_from_quartic (Y := Y) hw_neR
+    change gaussE_psi (ge_quarticToProj w Y) = p
+    unfold gaussE_psi
+    rw [if_neg hp22]
+    dsimp only
+    rw [if_pos ⟨hxR, by rw [hwx]; exact hQw⟩, hwx, hYx]
+    have hS_ne : Complex.I * ge_rhpSqrt ((ge_R : ℂ) ^ 2 - w ^ 2) ≠ 0 :=
+      mul_ne_zero Complex.I_ne_zero fun h0 => by
+        have hre0 := congrArg Complex.re h0
+        rw [Complex.zero_re] at hre0
+        linarith [ge_rhpSqrt_re_pos hre]
+    have huv_back : Y / (Complex.I * ge_rhpSqrt ((ge_R : ℂ) ^ 2 - w ^ 2)) = uv :=
+      mul_div_cancel_right₀ uv hS_ne
+    have hz_back : (w + uv) / (ge_r : ℂ) = z := by
+      dsimp only [w, uv]
+      have hrne : (ge_r : ℂ) ≠ 0 := Complex.ofReal_ne_zero.2 ge_r_pos.ne'
+      field_simp [hrne]; ring
+    have hu_back : (((‖z‖⁻¹ : ℝ) : ℂ) * z) = p 0 := by
+      rw [hnz]
+      have hρpos : 0 < ρ := lt_of_lt_of_le ge_e0_inv_pos hρ1
+      dsimp only [z]
+      rw [← mul_assoc, ← Complex.ofReal_mul, inv_mul_cancel₀ hρpos.ne', Complex.ofReal_one, one_mul]
+    have ht_back : (‖z‖ - ge_e0⁻¹) / (ge_e0 - ge_e0⁻¹) = t := by
+      have hden : ge_e0 - ge_e0⁻¹ ≠ 0 := (sub_pos.2 (lt_trans ge_e0_inv_lt_one ge_e0_gt_one)).ne'
+      rw [hnz, div_eq_iff hden]
+      dsimp only [ρ]
+      ring
+    have hq_re : (p 1).re = Real.sqrt (1 - t ^ 2) := by
+      have h1 := Complex.normSq_eq_norm_sq (p 1)
+      have h2 := Complex.normSq_apply (p 1)
+      rw [hq] at h1
+      have hsq : (p 1).re ^ 2 = 1 - t ^ 2 := by dsimp only [t]; nlinarith only [h1, h2]
+      rw [← hsq, Real.sqrt_sq hq1.1]
+    have hq_back : (⟨Real.sqrt (1 - t ^ 2), t⟩ : ℂ) = p 1 :=
+      Complex.ext hq_re.symm rfl
+    unfold ge_psiIn
+    dsimp only
+    rw [huv_back, hz_back, hu_back, ht_back, hq_back]
+    funext i; fin_cases i <;> simp
+  · by_cases hq3 : (p 1).re ≤ 0 ∧ (p 1).im ≤ 0
+    · -- Case 2: Q3 (includes q = -1 and q = -I)
+      rw [hquad.2.2.1 hq3]
+      set t : ℝ := -(p 1).im
+      have ht0 : 0 ≤ t := by linarith [hq3.2]
+      have ht1 : t ≤ 1 := by
+        have := Complex.im_le_norm (-(p 1))
+        simp only [Complex.neg_im, norm_neg, hq] at this; exact this
+      set ρ' : ℝ := (1 - t) * ge_e0 + t * ge_e0⁻¹
+      have hρ1 : ge_e0⁻¹ ≤ ρ' := by dsimp only [ρ']; nlinarith [ge_e0_inv_lt_one, ge_e0_gt_one]
+      have hρ2 : ρ' ≤ ge_e0 := by dsimp only [ρ']; nlinarith [ge_e0_inv_lt_one, ge_e0_gt_one]
+      have hus : ‖star (p 0)‖ = 1 := by simpa [norm_star] using hu
+      obtain ⟨hz'0, hnz', hQw', _, hw'R, hre', _⟩ := ge_in_bounds hus hρ1 hρ2
+      set z' : ℂ := (ρ' : ℂ) * star (p 0)
+      set w' : ℂ := (ge_r / 2 : ℂ) * (z' + z'⁻¹)
+      set uv' : ℂ := (ge_r / 2 : ℂ) * (z' - z'⁻¹)
+      set Y' : ℂ := uv' * (Complex.I * ge_rhpSqrt ((ge_R : ℂ) ^ 2 - w' ^ 2))
+      by_cases hz'1 : z' = 1
+      · have hp22 : ge_outToProj z' (2, 2) = 0 := by
+          simp [ge_outToProj, projPt, hz'1]
+        have hu1 : p 0 = 1 := by
+          have h1 : (ρ' : ℂ) * star (p 0) = 1 := hz'1
+          have hn := congrArg norm h1
+          simp only [norm_mul, Complex.norm_real, Real.norm_eq_abs,
+            abs_of_pos (lt_of_lt_of_le ge_e0_inv_pos hρ1), norm_star, hu, mul_one, norm_one] at hn
+          rw [hn, Complex.ofReal_one, one_mul] at h1
+          simpa using congrArg star h1
+        have ht_inf : t = ge_tInf := by
+          have hρ'1 : ρ' = 1 := by simpa [hnz'] using congrArg norm hz'1
+          unfold ge_tInf
+          have hden : ge_e0 - ge_e0⁻¹ ≠ 0 := (sub_pos.2 (lt_trans ge_e0_inv_lt_one ge_e0_gt_one)).ne'
+          rw [eq_div_iff hden]
+          dsimp only [ρ'] at hρ'1
+          linear_combination (-1 : ℝ) * hρ'1
+        have hq_inf : p 1 = ge_qInf := by
+          have h1 := Complex.normSq_eq_norm_sq (p 1)
+          have h2 := Complex.normSq_apply (p 1)
+          rw [hq] at h1
+          have hsq : (-(p 1).re) ^ 2 = 1 - t ^ 2 := by dsimp only [t]; nlinarith
+          have hre_q : (p 1).re = -Real.sqrt (1 - ge_tInf ^ 2) := by
+            rw [← ht_inf, ← hsq, Real.sqrt_sq (by linarith [hq3.1])]; ring
+          exact Complex.ext hre_q (by dsimp only [ge_qInf, t] at *; linarith)
+        change gaussE_psi (ge_outToProj z') = p
+        unfold gaussE_psi
+        rw [if_pos hp22]
+        funext i; fin_cases i <;> simp [hu1, hq_inf]
+      · obtain ⟨hp22, hRx, hw'x, hY'x⟩ := ge_recover_wY_from_out hz'0 hz'1
+        have hQ_not : ¬((ge_outToProj z' (0, 2) / ge_outToProj z' (2, 2)) ≠ (ge_R : ℂ) ∧
+            ge_Q (((ge_R : ℂ) * (ge_outToProj z' (0, 2) / ge_outToProj z' (2, 2)) + 1) /
+              (ge_outToProj z' (0, 2) / ge_outToProj z' (2, 2) - (ge_R : ℂ))) ≤ 1) := by
+          rintro ⟨hxR, hQw⟩
+          have hw'_ne0 : w' ≠ 0 := by
+            intro hw'0
+            have hxeq : ge_outToProj z' (0, 2) / ge_outToProj z' (2, 2) = (ge_R : ℂ) := by
+              have h1 : (ge_outToProj z' (0, 2) / ge_outToProj z' (2, 2) - (ge_R : ℂ)) /
+                  ((ge_R : ℂ) * (ge_outToProj z' (0, 2) / ge_outToProj z' (2, 2)) + 1) = w' := hw'x
+              rw [hw'0] at h1
+              exact sub_eq_zero.1 ((div_eq_zero_iff.1 h1).resolve_right hRx)
+            exact hxR hxeq
+          have hwinv : ((ge_R : ℂ) * (ge_outToProj z' (0, 2) / ge_outToProj z' (2, 2)) + 1) /
+              (ge_outToProj z' (0, 2) / ge_outToProj z' (2, 2) - (ge_R : ℂ)) = w'⁻¹ := by
+            rw [← inv_div, hw'x]
+          rw [hwinv] at hQw
+          have hnw : ‖w'‖ ≤ 3 / 4 := ge_norm_le_of_Q_le_one hQw'
+          have hnw_inv : ‖w'⁻¹‖ ≤ 3 / 4 := ge_norm_le_of_Q_le_one hQw
+          rw [norm_inv] at hnw_inv
+          have hposw : 0 < ‖w'‖ := norm_pos_iff.2 hw'_ne0
+          have hge1 : 4 / 3 ≤ ‖w'‖ := by rw [inv_le_iff_one_le_mul₀ hposw] at hnw_inv; linarith
+          linarith
+        change gaussE_psi (ge_outToProj z') = p
+        unfold gaussE_psi
+        rw [if_neg hp22]
+        dsimp only
+        rw [if_neg hQ_not]
+        rw [if_pos ⟨hRx, by rw [hw'x]; exact hQw'⟩, hw'x, hY'x]
+        have hS_ne : Complex.I * ge_rhpSqrt ((ge_R : ℂ) ^ 2 - w' ^ 2) ≠ 0 :=
+          mul_ne_zero Complex.I_ne_zero fun h0 => by
+            have hre0 := congrArg Complex.re h0
+            rw [Complex.zero_re] at hre0
+            linarith [ge_rhpSqrt_re_pos hre']
+        have huv_back : Y' / (Complex.I * ge_rhpSqrt ((ge_R : ℂ) ^ 2 - w' ^ 2)) = uv' :=
+          mul_div_cancel_right₀ uv' hS_ne
+        have hz'_back : (w' + uv') / (ge_r : ℂ) = z' := by
+          dsimp only [w', uv']
+          have hrne : (ge_r : ℂ) ≠ 0 := Complex.ofReal_ne_zero.2 ge_r_pos.ne'
+          field_simp [hrne]; ring
+        have hu_back : star ((((‖z'‖⁻¹ : ℝ) : ℂ) * z')) = p 0 := by
+          rw [hnz']
+          have hρpos : 0 < ρ' := lt_of_lt_of_le ge_e0_inv_pos hρ1
+          dsimp only [z']
+          rw [← mul_assoc, ← Complex.ofReal_mul, inv_mul_cancel₀ hρpos.ne', Complex.ofReal_one,
+            one_mul, star_involutive]
+        have ht_back : (ge_e0 - ‖z'‖) / (ge_e0 - ge_e0⁻¹) = t := by
+          have hden : ge_e0 - ge_e0⁻¹ ≠ 0 := (sub_pos.2 (lt_trans ge_e0_inv_lt_one ge_e0_gt_one)).ne'
+          rw [hnz', div_eq_iff hden]
+          dsimp only [ρ']
+          ring
+        have hq_re : (p 1).re = -Real.sqrt (1 - t ^ 2) := by
+          have h1 := Complex.normSq_eq_norm_sq (p 1)
+          have h2 := Complex.normSq_apply (p 1)
+          rw [hq] at h1
+          have hsq : (-(p 1).re) ^ 2 = 1 - t ^ 2 := by dsimp only [t]; nlinarith only [h1, h2]
+          rw [← hsq, Real.sqrt_sq (by linarith [hq3.1])]; ring
+        have hq_back : (⟨-Real.sqrt (1 - t ^ 2), -t⟩ : ℂ) = p 1 :=
+          Complex.ext hq_re.symm (by dsimp only [t]; ring)
+        unfold ge_psiOut
+        dsimp only
+        rw [huv_back, hz'_back, hu_back, ht_back, hq_back]
+        funext i; fin_cases i <;> simp
+    · by_cases hi0 : 0 ≤ (p 1).im
+      · -- Case 3: Strict Q2 ((p 1).re < 0 ∧ 0 < (p 1).im)
+        have hre_neg : (p 1).re < 0 := lt_of_not_ge fun h => hq1 ⟨h, hi0⟩
+        have him_pos : 0 < (p 1).im := lt_of_le_of_ne hi0 fun h => hq3 ⟨hre_neg.le, h.symm.le⟩
+        rw [hquad.2.1 ⟨hre_neg.le, hi0⟩]
+        set t : ℝ := -(p 1).re
+        have ht_pos : 0 < t := by linarith
+        have ht_lt1 : t < 1 := by
+          have h1 := Complex.normSq_eq_norm_sq (p 1)
+          have h2 := Complex.normSq_apply (p 1)
+          rw [hq] at h1
+          have hsq : t ^ 2 < 1 := by dsimp only [t]; nlinarith [sq_pos_of_pos him_pos]
+          nlinarith
+        obtain ⟨hzB, hzA, hwB, hw_inv, _, hwR, hw0, _, _, _⟩ :=
+          ge_annulus_bounds hu ht_pos.le ht_lt1.le
+        set z0 := ge_zbnd (p 0)
+        set lam : ℝ := (1 - t) + t / Complex.normSq z0
+        set w : ℂ := (lam : ℂ) * z0
+        have hz0_Q : ge_Q z0 = 1 := ge_Q_zbnd hu
+        have hz0_ne : z0 ≠ 0 := ge_zbnd_ne_zero hu
+        have hz0_pos : 0 < ‖z0‖ := lt_of_lt_of_le ge_ellB_pos hzB
+        have hns : Complex.normSq z0 = ‖z0‖ ^ 2 := Complex.normSq_eq_norm_sq z0
+        have hz0_lt1 : Complex.normSq z0 < 1 := by rw [hns]; nlinarith only [hzB, hzA, hz0_pos]
+        have hinv_gt : 1 < (Complex.normSq z0)⁻¹ := (one_lt_inv₀ (Complex.normSq_pos.2 hz0_ne)).2 hz0_lt1
+        have hlam_gt1 : 1 < lam := by
+          dsimp only [lam]; rw [div_eq_mul_inv]; nlinarith only [ht_pos, hinv_gt]
+        have hlam_lt_inv : lam < (Complex.normSq z0)⁻¹ := by
+          dsimp only [lam]; rw [div_eq_mul_inv]; nlinarith only [ht_lt1, hinv_gt]
+        have hQw : 1 < ge_Q w := by
+          dsimp only [w]; rw [ge_Q_smul, hz0_Q, mul_one]; nlinarith only [hlam_gt1]
+        have hw_neR : w ≠ (ge_R : ℂ) := fun h => by
+          rw [h, Complex.norm_real, Real.norm_eq_abs, abs_of_pos ge_R_pos] at hwR; linarith only [hwR]
+        obtain ⟨hp22, hxR, hwx, hYx⟩ := ge_recover_wY_from_quartic (Y := ge_annulusY w) hw_neR
+        have hx_ne : (ge_R : ℂ) * (ge_quarticToProj w (ge_annulusY w) (0, 2) /
+            ge_quarticToProj w (ge_annulusY w) (2, 2)) + 1 ≠ 0 := by
+          intro h0; exact hw0 (by rw [← hwx, h0, zero_div])
+        have hwinv_eq : (ge_quarticToProj w (ge_annulusY w) (0, 2) / ge_quarticToProj w (ge_annulusY w) (2, 2) -
+            (ge_R : ℂ)) / ((ge_R : ℂ) * (ge_quarticToProj w (ge_annulusY w) (0, 2) /
+            ge_quarticToProj w (ge_annulusY w) (2, 2)) + 1) = w⁻¹ := by
+          rw [← inv_div, hwx]
+        have hwinv_form : w⁻¹ = (((lam * Complex.normSq z0)⁻¹ : ℝ) : ℂ) * star z0 := by
+          have hc : (Complex.normSq z0 : ℂ) = z0 * star z0 := by rw [Complex.star_def, Complex.mul_conj]
+          dsimp only [w]
+          rw [mul_inv, Complex.ofReal_inv, Complex.ofReal_mul, mul_inv, hc]
+          field_simp [hz0_ne, star_ne_zero.2 hz0_ne, Complex.ofReal_ne_zero.2 (by linarith only [hlam_gt1] : lam ≠ 0)]
+        have hQwinv : 1 < ge_Q w⁻¹ := by
+          rw [hwinv_form, ge_Q_smul, ge_Q_star, hz0_Q, mul_one, inv_pow]
+          have hlt1 : lam * Complex.normSq z0 < 1 := by
+            calc
+              lam * Complex.normSq z0 < (Complex.normSq z0)⁻¹ * Complex.normSq z0 :=
+                mul_lt_mul_of_pos_right hlam_lt_inv (Complex.normSq_pos.2 hz0_ne)
+              _ = 1 := inv_mul_cancel₀ (Complex.normSq_pos.2 hz0_ne).ne'
+          rw [one_lt_inv₀ (sq_pos_of_pos (mul_pos (by linarith only [hlam_gt1]) (Complex.normSq_pos.2 hz0_ne)))]
+          have hpos : 0 < lam * Complex.normSq z0 :=
+            mul_pos (by linarith only [hlam_gt1]) (Complex.normSq_pos.2 hz0_ne)
+          nlinarith only [hlt1, hpos]
+        change gaussE_psi (ge_quarticToProj w (ge_annulusY w)) = p
+        unfold gaussE_psi
+        rw [if_neg hp22]
+        dsimp only
+        rw [if_neg (fun h => hQw.not_ge (by rw [← hwx]; exact h.2))]
+        rw [if_neg (fun h => hQwinv.not_ge (by rw [← hwinv_eq]; exact h.2)), hwx, hYx]
+        have hsqrt_Q : Real.sqrt (ge_Q w) = lam := by
+          rw [show ge_Q w = lam ^ 2 by dsimp only [w]; rw [ge_Q_smul, hz0_Q, mul_one],
+            Real.sqrt_sq (by linarith only [hlam_gt1])]
+        have hz0_rec : (((lam⁻¹ : ℝ) : ℂ) * w) = z0 := by
+          dsimp only [w]
+          rw [← mul_assoc, ← Complex.ofReal_mul, inv_mul_cancel₀ (by linarith only [hlam_gt1]), Complex.ofReal_one, one_mul]
+        have htpos_back : (lam - 1) / ((Complex.normSq z0)⁻¹ - 1) = t := by
+          have hden : (Complex.normSq z0)⁻¹ - 1 ≠ 0 := by linarith only [hinv_gt]
+          have h1m : 1 - Complex.normSq z0 ≠ 0 := by linarith only [hz0_lt1]
+          dsimp only [lam]
+          field_simp [hden, (Complex.normSq_pos.2 hz0_ne).ne', h1m]
+          ring
+        have hYann_ne : ge_annulusY w ≠ 0 := by
+          intro h0
+          obtain ⟨_, _, _, _, _, _, _, _, _, hY2⟩ := ge_annulus_bounds hu ht_pos.le ht_lt1.le
+          change (ge_annulusY w) ^ 2 = _ at hY2
+          rw [h0, zero_pow two_ne_zero] at hY2
+          rcases mul_eq_zero.1 hY2.symm with h | h
+          · have heq := congrArg norm (sub_eq_zero.1 h)
+            rw [norm_pow, norm_pow, Complex.norm_real, Real.norm_eq_abs, abs_of_pos ge_r_pos] at heq
+            have : ‖w‖ = ge_r := by nlinarith only [heq, norm_nonneg w, ge_r_pos]
+            linarith only [this, ge_ellB_gt_r, hwB]
+          · have heq := congrArg norm (sub_eq_zero.1 h)
+            rw [norm_pow, norm_pow, Complex.norm_real, Real.norm_eq_abs, abs_of_pos ge_R_pos] at heq
+            have : ‖w‖ = ge_R := by nlinarith only [heq, norm_nonneg w, ge_R_pos]
+            linarith only [this, hwR]
+        have hdiv_one : (ge_annulusY w / ge_annulusY w).re = 1 := by
+          rw [div_self hYann_ne]; simp
+        have hc0 : ge_c0 ≠ 0 := by linarith only [ge_c0_gt_one]
+        have hu_back : (⟨z0.re / ge_ellA, z0.im / ge_ellB⟩ : ℂ) = p 0 := by
+          have hre_im := ge_zbnd_re_im (p 0)
+          apply Complex.ext
+          · change z0.re / ge_ellA = (p 0).re
+            dsimp only [z0]
+            rw [hre_im.1]; simp only [ge_ellA]; field_simp [ge_r_pos.ne', hc0]
+          · change z0.im / ge_ellB = (p 0).im
+            dsimp only [z0]
+            rw [hre_im.2]; simp only [ge_ellB]; field_simp [ge_r_pos.ne', ge_s0_pos.ne']
+        have hq_im : (p 1).im = Real.sqrt (1 - t ^ 2) := by
+          have h1 := Complex.normSq_eq_norm_sq (p 1)
+          have h2 := Complex.normSq_apply (p 1)
+          rw [hq] at h1
+          have hsq : (p 1).im ^ 2 = 1 - t ^ 2 := by dsimp only [t]; nlinarith only [h1, h2]
+          rw [← hsq, Real.sqrt_sq hi0]
+        have hq_back : (⟨-t, Real.sqrt (1 - t ^ 2)⟩ : ℂ) = p 1 :=
+          Complex.ext (by dsimp only [t]; ring) hq_im.symm
+        unfold ge_psiAnn
+        dsimp only
+        rw [hsqrt_Q, hz0_rec, htpos_back, hdiv_one, if_pos (by norm_num), hu_back, hq_back]
+        funext i; fin_cases i <;> simp
+      · -- Case 4: Strict Q4 (0 < (p 1).re ∧ (p 1).im < 0)
+        have him_neg : (p 1).im < 0 := lt_of_not_ge hi0
+        have hre_pos : 0 < (p 1).re := lt_of_not_ge fun h => hq3 ⟨h, him_neg.le⟩
+        rw [hquad.2.2.2 ⟨hre_pos.le, him_neg.le⟩]
+        set t : ℝ := (p 1).re
+        set t' : ℝ := 1 - t
+        have ht'_pos : 0 < t' := by
+          have h1 := Complex.normSq_eq_norm_sq (p 1)
+          have h2 := Complex.normSq_apply (p 1)
+          rw [hq] at h1
+          have hsq : t ^ 2 < 1 := by dsimp only [t]; nlinarith only [h1, h2, sq_pos_of_neg him_neg]
+          dsimp only [t']; nlinarith only [hsq]
+        have ht'_lt1 : t' < 1 := by dsimp only [t', t]; linarith only [hre_pos]
+        have hus : ‖star (p 0)‖ = 1 := by simpa [norm_star] using hu
+        have hzb_star : ge_zbnd (star (p 0)) = star (ge_zbnd (p 0)) := ge_zbnd_star (p 0)
+        have hns_star : Complex.normSq (star (ge_zbnd (p 0))) = Complex.normSq (ge_zbnd (p 0)) :=
+          Complex.normSq_conj _
+        obtain ⟨hzB, _, hwB, hw_inv, _, hwR, hw0, _, _, hY2⟩ :=
+          ge_annulus_bounds hus ht'_pos.le ht'_lt1.le
+        set z0 := ge_zbnd (p 0)
+        set lam : ℝ := (1 - t) / Complex.normSq z0 + t
+        set w : ℂ := (lam : ℂ) * star z0
+        have hw_eq' : (((1 - t') + t' / Complex.normSq (ge_zbnd (star (p 0))) : ℝ) : ℂ) *
+            ge_zbnd (star (p 0)) = w := by
+          rw [hzb_star, hns_star]
+          dsimp only [w, lam, t']
+          congr 1; push_cast; ring
+        rw [hw_eq'] at hwB hw_inv hwR hw0 hY2
+        have hz0_Q : ge_Q (star z0) = 1 := by rw [ge_Q_star]; exact ge_Q_zbnd hu
+        have hz0_ne : star z0 ≠ 0 := star_ne_zero.2 (ge_zbnd_ne_zero hu)
+        have hns : Complex.normSq (star z0) = ‖star z0‖ ^ 2 := Complex.normSq_eq_norm_sq _
+        have hz0_lt1 : Complex.normSq (star z0) < 1 := by
+          rw [hns, norm_star]
+          have h1 := (ge_norm_bounds_of_Q_eq_one (ge_Q_zbnd hu)).2
+          nlinarith only [h1, norm_nonneg z0]
+        have hinv_gt : 1 < (Complex.normSq (star z0))⁻¹ :=
+          (one_lt_inv₀ (Complex.normSq_pos.2 hz0_ne)).2 hz0_lt1
+        have hlam_eq' : lam = (1 - t') + t' / Complex.normSq (star z0) := by
+          dsimp only [lam, t']
+          rw [show Complex.normSq (star z0) = Complex.normSq z0 from Complex.normSq_conj z0]
+          ring
+        have hlam_gt1 : 1 < lam := by
+          rw [hlam_eq', div_eq_mul_inv]; nlinarith only [ht'_pos, hinv_gt]
+        have hlam_lt_inv : lam < (Complex.normSq (star z0))⁻¹ := by
+          rw [hlam_eq', div_eq_mul_inv]; nlinarith only [ht'_lt1, hinv_gt]
+        have hQw : 1 < ge_Q w := by
+          dsimp only [w]; rw [ge_Q_smul, hz0_Q, mul_one]; nlinarith only [hlam_gt1]
+        have hw_neR : w ≠ (ge_R : ℂ) := fun h => by
+          rw [h, Complex.norm_real, Real.norm_eq_abs, abs_of_pos ge_R_pos] at hwR; linarith only [hwR]
+        obtain ⟨hp22, hxR, hwx, hYx⟩ := ge_recover_wY_from_quartic (Y := -ge_annulusY w) hw_neR
+        have hx_ne : (ge_R : ℂ) * (ge_quarticToProj w (-ge_annulusY w) (0, 2) /
+            ge_quarticToProj w (-ge_annulusY w) (2, 2)) + 1 ≠ 0 := by
+          intro h0; exact hw0 (by rw [← hwx, h0, zero_div])
+        have hwinv_eq : (ge_quarticToProj w (-ge_annulusY w) (0, 2) / ge_quarticToProj w (-ge_annulusY w) (2, 2) -
+            (ge_R : ℂ)) / ((ge_R : ℂ) * (ge_quarticToProj w (-ge_annulusY w) (0, 2) /
+            ge_quarticToProj w (-ge_annulusY w) (2, 2)) + 1) = w⁻¹ := by
+          rw [← inv_div, hwx]
+        have hwinv_form : w⁻¹ = (((lam * Complex.normSq (star z0))⁻¹ : ℝ) : ℂ) * star (star z0) := by
+          have hc : (Complex.normSq (star z0) : ℂ) = star z0 * star (star z0) := by
+            rw [Complex.star_def, Complex.mul_conj]
+          dsimp only [w]
+          rw [mul_inv, Complex.ofReal_inv, Complex.ofReal_mul, mul_inv, hc]
+          field_simp [hz0_ne, star_ne_zero.2 hz0_ne, star_ne_zero.2 (star_ne_zero.2 hz0_ne),
+            Complex.ofReal_ne_zero.2 (by linarith only [hlam_gt1] : lam ≠ 0)]
+          exact (div_self (star_ne_zero.2 hz0_ne)).symm
+        have hQwinv : 1 < ge_Q w⁻¹ := by
+          rw [hwinv_form, ge_Q_smul, star_involutive, ge_Q_zbnd hu, mul_one, inv_pow]
+          have hlt1 : lam * Complex.normSq (star z0) < 1 := by
+            calc
+              lam * Complex.normSq (star z0) < (Complex.normSq (star z0))⁻¹ * Complex.normSq (star z0) :=
+                mul_lt_mul_of_pos_right hlam_lt_inv (Complex.normSq_pos.2 hz0_ne)
+              _ = 1 := inv_mul_cancel₀ (Complex.normSq_pos.2 hz0_ne).ne'
+          rw [one_lt_inv₀ (sq_pos_of_pos (mul_pos (by linarith only [hlam_gt1]) (Complex.normSq_pos.2 hz0_ne)))]
+          have hpos : 0 < lam * Complex.normSq (star z0) :=
+            mul_pos (by linarith only [hlam_gt1]) (Complex.normSq_pos.2 hz0_ne)
+          nlinarith only [hlt1, hpos]
+        change gaussE_psi (ge_quarticToProj w (-ge_annulusY w)) = p
+        unfold gaussE_psi
+        rw [if_neg hp22]
+        dsimp only
+        rw [if_neg (fun h => hQw.not_ge (by rw [← hwx]; exact h.2))]
+        rw [if_neg (fun h => hQwinv.not_ge (by rw [← hwinv_eq]; exact h.2)), hwx, hYx]
+        have hsqrt_Q : Real.sqrt (ge_Q w) = lam := by
+          rw [show ge_Q w = lam ^ 2 by dsimp only [w]; rw [ge_Q_smul, hz0_Q, mul_one],
+            Real.sqrt_sq (by linarith only [hlam_gt1])]
+        have hz0_rec : (((lam⁻¹ : ℝ) : ℂ) * w) = star z0 := by
+          dsimp only [w]
+          rw [← mul_assoc, ← Complex.ofReal_mul, inv_mul_cancel₀ (by linarith only [hlam_gt1]), Complex.ofReal_one, one_mul]
+        have htpos_back : (lam - 1) / ((Complex.normSq (star z0))⁻¹ - 1) = t' := by
+          have hden : (Complex.normSq (star z0))⁻¹ - 1 ≠ 0 := by linarith only [hinv_gt]
+          have h1m : 1 - Complex.normSq (star z0) ≠ 0 := by linarith only [hz0_lt1]
+          rw [hlam_eq', div_eq_iff hden]
+          ring
+        have hYann_ne : ge_annulusY w ≠ 0 := by
+          intro h0
+          change (ge_annulusY w) ^ 2 = _ at hY2
+          rw [h0, zero_pow two_ne_zero] at hY2
+          rcases mul_eq_zero.1 hY2.symm with h | h
+          · have heq := congrArg norm (sub_eq_zero.1 h)
+            rw [norm_pow, norm_pow, Complex.norm_real, Real.norm_eq_abs, abs_of_pos ge_r_pos] at heq
+            have : ‖w‖ = ge_r := by nlinarith only [heq, norm_nonneg w, ge_r_pos]
+            linarith only [this, ge_ellB_gt_r, hwB]
+          · have heq := congrArg norm (sub_eq_zero.1 h)
+            rw [norm_pow, norm_pow, Complex.norm_real, Real.norm_eq_abs, abs_of_pos ge_R_pos] at heq
+            have : ‖w‖ = ge_R := by nlinarith only [heq, norm_nonneg w, ge_R_pos]
+            linarith only [this, hwR]
+        have hdiv_neg : (-ge_annulusY w / ge_annulusY w).re = -1 := by
+          rw [neg_div, div_self hYann_ne]; simp
+        have hc0 : ge_c0 ≠ 0 := by linarith only [ge_c0_gt_one]
+        have hu_back : (⟨(star z0).re / ge_ellA, -(star z0).im / ge_ellB⟩ : ℂ) = p 0 := by
+          have hre_im := ge_zbnd_re_im (p 0)
+          apply Complex.ext
+          · change (star z0).re / ge_ellA = (p 0).re
+            rw [ge_star_re]
+            dsimp only [z0]
+            rw [hre_im.1]; simp only [ge_ellA]; field_simp [ge_r_pos.ne', hc0]
+          · change -(star z0).im / ge_ellB = (p 0).im
+            rw [ge_star_im, neg_neg]
+            dsimp only [z0]
+            rw [hre_im.2]; simp only [ge_ellB]; field_simp [ge_r_pos.ne', ge_s0_pos.ne']
+        have hq_im : (p 1).im = -Real.sqrt (1 - t ^ 2) := by
+          have h1 := Complex.normSq_eq_norm_sq (p 1)
+          have h2 := Complex.normSq_apply (p 1)
+          rw [hq] at h1
+          have hsq : (-(p 1).im) ^ 2 = 1 - t ^ 2 := by dsimp only [t]; nlinarith only [h1, h2]
+          rw [← hsq, Real.sqrt_sq (by linarith only [him_neg])]; ring
+        have hq_back : (⟨1 - t', -Real.sqrt (1 - (1 - t') ^ 2)⟩ : ℂ) = p 1 := by
+          have h1t : 1 - t' = t := by dsimp only [t']; ring
+          rw [h1t]
+          exact Complex.ext rfl hq_im.symm
+        unfold ge_psiAnn
+        dsimp only
+        rw [hsqrt_Q, hz0_rec, htpos_back, hdiv_neg, if_neg (by norm_num), hu_back, hq_back]
+        funext i; fin_cases i <;> simp
+
+theorem gaussE_isCompact_segreT2 : IsCompact segreT2 := by
+  have heq : segreT2 = Set.pi Set.univ (fun _ : Fin 2 => Metric.sphere (0 : ℂ) 1) := by
+    ext p
+    simp [segreT2]
+  rw [heq]
+  exact isCompact_univ_pi fun _ => isCompact_sphere 0 1
+
+theorem gaussE_psi_continuousOn : ContinuousOn gaussE_psi gaussE := by
+  have : CompactSpace ↥segreT2 := isCompact_iff_compactSpace.1 gaussE_isCompact_segreT2
+  let e : ↥segreT2 ≃ ↥gaussE :=
+    { toFun := fun p => ⟨gaussE_phi p.1, gaussE_phi_mapsTo p.2⟩
+      invFun := fun P => ⟨gaussE_psi P.1, gaussE_psi_mapsTo P.2⟩
+      left_inv := fun p => Subtype.ext (gaussE_psi_phi p.2)
+      right_inv := fun P => Subtype.ext (gaussE_phi_psi P.2) }
+  have he : Continuous e :=
+    (continuousOn_iff_continuous_domRestrict.1 gaussE_phi_continuousOn).subtype_mk _
+  let h := he.homeoOfEquivCompactToT2
+  exact continuousOn_iff_continuous_domRestrict.2
+    (continuous_subtype_val.comp h.symm.continuous)
+
+end GaussianEHomeo
+
+
 /-! ## Segre products of smooth projective varieties are smooth projective (Claude)
 
 `segreProd_smoothProj`: if `C₁ ⊆ HSpace a`, `C₂ ⊆ HSpace b` are smooth projective of complex
@@ -15052,5 +18101,100 @@ theorem cmEE_smoothProj_of_param {φ : (Fin 2 → ℂ) → HSpace 2} {ψ : HSpac
     (cmE_smoothProj_of_param hφ hmaps hψ hφψ)
 
 end CMCurve
+
+
+/-! ## Segre Product `E_Gauss × E_Gauss ⊆ HSpace 8` Homology & Period Transfer
+
+Combines `T4HomeoTransfer` (`t4_homeo_transfer_section.lean`), `SegreProd`
+(`claude_segre_product_section.lean`), and `GaussianEHomeo` (`gaussian_e_homeo_section.lean`)
+to prove that on `gaussEE = segreProd gaussE gaussE ⊆ HSpace 8` (smooth projective by
+`gaussEE_smoothProj`, via `cmEE_smoothProj_of_param`), there exist six smooth 2-cycles `C a b`
+in `gaussEE` (continuously homologous to the six pushed torus cycles) such that every smooth 2-cycle on `gaussEE` is smoothly homologous in `gaussEE` to
+a rational combination of `C a b`, and has the corresponding `OffDiagonalTest` period identity. -/
+
+section GaussianEETransfer
+
+lemma gaussE_hTr {P : HSpace 2} (hP : P ∈ gaussE) : hTr P = 1 := by
+  obtain ⟨z, hz, rfl, _⟩ := hP
+  exact hTr_projPt hz
+
+/-- The Segre product of two copies of the Gaussian elliptic curve `y^2 z = x^3 - x z^2`. -/
+def gaussEE : Set (HSpace 8) :=
+  segreProd gaussE gaussE
+
+/-- Explicit algebraic torus parametrisation `t4_T4 → gaussEE`. -/
+noncomputable def gaussEE_phi : (Fin 4 → ℂ) → HSpace 8 :=
+  segreProdPhi gaussE_phi gaussE_phi
+
+/-- Explicit inverse `gaussEE → t4_T4`. -/
+noncomputable def gaussEE_psi : HSpace 8 → (Fin 4 → ℂ) :=
+  segreProdPsi gaussE_psi gaussE_psi
+
+theorem gaussEE_phi_continuousOn : ContinuousOn gaussEE_phi t4_T4 :=
+  segreProdPhi_continuousOn gaussE_phi_continuousOn gaussE_phi_continuousOn
+
+theorem gaussEE_psi_continuousOn : ContinuousOn gaussEE_psi gaussEE :=
+  segreProdPsi_continuousOn (fun _ hP => gaussE_hTr hP) (fun _ hQ => gaussE_hTr hQ)
+    gaussE_psi_continuousOn gaussE_psi_continuousOn
+
+lemma gaussE_eq_cmE : gaussE = cmE := rfl
+
+/-- `E × E` for the Gaussian curve is smooth projective (no hypothesis). -/
+theorem gaussEE_smoothProj : SmoothProj 8 2 gaussEE := by
+  unfold gaussEE
+  rw [gaussE_eq_cmE]
+  exact cmEE_smoothProj_of_param gaussE_phi_continuousOn gaussE_phi_mapsTo gaussE_psi_mapsTo
+    fun _ hP => gaussE_phi_psi hP
+
+theorem gaussEE_maps :
+    Set.MapsTo gaussEE_phi t4_T4 gaussEE ∧
+      (∀ M ∈ gaussEE, gaussEE_psi M ∈ t4_T4) ∧
+      ∀ M ∈ gaussEE, gaussEE_phi (gaussEE_psi M) = M :=
+  segreProd_maps gaussE_phi_mapsTo gaussE_phi_mapsTo gaussE_psi_mapsTo gaussE_psi_mapsTo
+    (fun _ hP => gaussE_phi_psi hP) (fun _ hQ => gaussE_phi_psi hQ)
+    (fun _ hP => gaussE_hTr hP) (fun _ hQ => gaussE_hTr hQ)
+
+theorem gaussEE_psi_phi {u : Fin 4 → ℂ} (hu : u ∈ t4_T4) :
+    gaussEE_psi (gaussEE_phi u) = u := by
+  have hP : gaussE_phi (t4L u) ∈ gaussE := gaussE_phi_mapsTo (t4L_mem hu)
+  have hQ : gaussE_phi (t4R u) ∈ gaussE := gaussE_phi_mapsTo (t4R_mem hu)
+  simp only [gaussEE_psi, gaussEE_phi, segreProdPsi, segreProdPhi,
+    segrePr1_segre, segrePr2_segre, gaussE_hTr hP, gaussE_hTr hQ, one_smul,
+    gaussE_psi_phi (t4L_mem hu), gaussE_psi_phi (t4R_mem hu)]
+  funext i
+  fin_cases i <;> rfl
+
+/-- Arbitrary smooth 2-cycles on `gaussEE` are smoothly homologous in `gaussEE` to rational
+combinations of six fixed smooth 2-cycles (each continuously homologous to a torus image). -/
+theorem gaussEE_deg2_homologous :
+    ∃ C : Fin 4 → Fin 4 → Chain 2 (HSpace 8),
+      (∀ a b, ChainIn gaussEE (C a b) ∧ IsSmoothChain (C a b) ∧ boundary 1 (C a b) = 0 ∧
+        ∃ H : Chain 3 (HSpace 8), ChainIn gaussEE H ∧
+          boundary 2 H = pushChainOn t4_T4 gaussEE_phi gaussEE_phi_continuousOn
+            (t4_torusCycle a b) - C a b) ∧
+      ∀ {c : Chain 2 (HSpace 8)}, ChainIn gaussEE c → IsSmoothChain c → boundary 1 c = 0 →
+        ∃ (q : Fin 4 → Fin 4 → ℚ) (B : Chain 3 (HSpace 8)),
+          ChainIn gaussEE B ∧ IsSmoothChain B ∧ boundary 2 B = c - torusGenComb C q :=
+  torus_deg2_homologous_of_homeo gaussEE_smoothProj gaussEE_phi_continuousOn gaussEE_maps.1
+    gaussEE_psi_continuousOn gaussEE_maps.2.1 gaussEE_maps.2.2
+
+/-- Arbitrary smooth 2-cycles on `gaussEE` satisfy the `OffDiagonalTest` period span identity
+against the six smooth 2-cycle generators, with rational coefficients independent of `ω`. -/
+theorem gaussEE_offDiagonal_period_eq :
+    ∃ C : Fin 4 → Fin 4 → Chain (2 * 1) (HSpace 8),
+      (∀ a b, ChainIn gaussEE (C a b) ∧ IsSmoothChain (C a b) ∧ boundary 1 (C a b) = 0 ∧
+        ∃ H : Chain 3 (HSpace 8), ChainIn gaussEE H ∧
+          boundary 2 H = pushChainOn t4_T4 gaussEE_phi gaussEE_phi_continuousOn
+            (t4_torusCycle a b) - C a b) ∧
+      ∀ {c : Chain (2 * 1) (HSpace 8)}, ChainIn gaussEE c → IsSmoothChain c →
+        boundary 1 c = 0 →
+        ∃ q : Fin 4 → Fin 4 → ℚ, ∀ ω : AmbientForm (HSpace 8) (2 * 1),
+          OffDiagonalTest gaussEE 2 1 ω →
+          period ω c = ∑ a : Fin 4, ∑ b : Fin 4,
+            if a < b then (q a b : ℂ) * period ω (C a b) else 0 :=
+  torus_offDiagonal_period_eq_of_homeo gaussEE_smoothProj gaussEE_phi_continuousOn gaussEE_maps.1
+    gaussEE_psi_continuousOn gaussEE_maps.2.1 gaussEE_maps.2.2
+
+end GaussianEETransfer
 
 end OMA.HodgeStokesBridge
