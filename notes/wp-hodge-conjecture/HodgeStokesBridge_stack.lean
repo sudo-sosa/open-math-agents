@@ -10824,4 +10824,254 @@ theorem conic_deg2_bounds_iff {c : Chain 2 (HSpace 2)} (hcX : ChainIn conic c)
 
 end RationalCurves
 
+
+/-! ## Smoothness of pulled-back 2-forms (Claude)
+
+`pullbackForm f ω x = (ω (f x)) ∘ (Df x, Df x)`. `contDiff_pullbackForm`: smooth `f` and smooth `ω`
+give a smooth pulled-back 2-form. Mathlib has no smoothness lemma for alternating-map operations, so
+we curry (`alt2Curry`, through Mathlib's currying isometries), compose curried linear maps
+(`ContDiff.clm_comp`), and come back by antisymmetrisation (`alt2Antisym`).
+`period_pullbackForm`: change of variables, `period (f^* ω) c = period ω (f_# c)` for smooth `c`. -/
+
+section PullbackForms
+
+variable {E F : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E] [NormedAddCommGroup F] [NormedSpace ℝ F]
+
+/-- Antisymmetrisation `B ↦ (v ↦ (B v₀ v₁ - B v₁ v₀) / 2)` of a bilinear form, as an alternating map. -/
+noncomputable def alt2AntisymFun (B : E →L[ℝ] E →L[ℝ] ℂ) : E [⋀^Fin 2]→ₗ[ℝ] ℂ :=
+  AlternatingMap.mk
+    { toFun := fun v => (B (v 0) (v 1) - B (v 1) (v 0)) / 2
+      map_update_add' := fun v l x y => by
+        fin_cases l
+        · simp only [Fin.zero_eta, Function.update_self,
+            Function.update_of_ne (show (1 : Fin 2) ≠ 0 by simp), map_add,
+            add_apply]
+          ring
+        · simp only [Fin.mk_one, Function.update_self,
+            Function.update_of_ne (show (0 : Fin 2) ≠ 1 by simp), map_add,
+            add_apply]
+          ring
+      map_update_smul' := fun v l r x => by
+        fin_cases l
+        · simp only [Fin.zero_eta, Function.update_self,
+            Function.update_of_ne (show (1 : Fin 2) ≠ 0 by simp), map_smul,
+            smul_apply, Complex.real_smul]
+          ring
+        · simp only [Fin.mk_one, Function.update_self,
+            Function.update_of_ne (show (0 : Fin 2) ≠ 1 by simp), map_smul,
+            smul_apply, Complex.real_smul]
+          ring }
+    (fun v i j hij hne => by
+      have hv01 : v 0 = v 1 := by
+        fin_cases i <;> fin_cases j
+        · exact absurd rfl hne
+        · exact hij
+        · exact hij.symm
+        · exact absurd rfl hne
+      change (B (v 0) (v 1) - B (v 1) (v 0)) / 2 = 0
+      rw [hv01, sub_self, zero_div])
+
+lemma alt2AntisymFun_apply (B : E →L[ℝ] E →L[ℝ] ℂ) (v : Fin 2 → E) :
+    alt2AntisymFun B v = (B (v 0) (v 1) - B (v 1) (v 0)) / 2 := rfl
+
+lemma alt2AntisymFun_bound (B : E →L[ℝ] E →L[ℝ] ℂ) (v : Fin 2 → E) :
+    ‖alt2AntisymFun B v‖ ≤ ‖B‖ * ∏ i, ‖v i‖ := by
+  rw [alt2AntisymFun_apply, Fin.prod_univ_two, norm_div]
+  have h1 : ‖B (v 0) (v 1)‖ ≤ ‖B‖ * (‖v 0‖ * ‖v 1‖) := by
+    calc ‖B (v 0) (v 1)‖ ≤ ‖B (v 0)‖ * ‖v 1‖ := (B (v 0)).le_opNorm _
+      _ ≤ ‖B‖ * ‖v 0‖ * ‖v 1‖ := by gcongr; exact B.le_opNorm _
+      _ = ‖B‖ * (‖v 0‖ * ‖v 1‖) := by ring
+  have h2 : ‖B (v 1) (v 0)‖ ≤ ‖B‖ * (‖v 0‖ * ‖v 1‖) := by
+    calc ‖B (v 1) (v 0)‖ ≤ ‖B (v 1)‖ * ‖v 0‖ := (B (v 1)).le_opNorm _
+      _ ≤ ‖B‖ * ‖v 1‖ * ‖v 0‖ := by gcongr; exact B.le_opNorm _
+      _ = ‖B‖ * (‖v 0‖ * ‖v 1‖) := by ring
+  have h2' : ‖(2 : ℂ)‖ = 2 := by simp
+  rw [h2']
+  calc ‖B (v 0) (v 1) - B (v 1) (v 0)‖ / 2 ≤ (‖B (v 0) (v 1)‖ + ‖B (v 1) (v 0)‖) / 2 := by
+        gcongr; exact norm_sub_le _ _
+    _ ≤ ‖B‖ * (‖v 0‖ * ‖v 1‖) := by linarith
+
+/-- Antisymmetrisation as a continuous linear map. -/
+noncomputable def alt2Antisym : (E →L[ℝ] E →L[ℝ] ℂ) →L[ℝ] (E [⋀^Fin 2]→L[ℝ] ℂ) :=
+  LinearMap.mkContinuous
+    { toFun := fun B => (alt2AntisymFun B).mkContinuous ‖B‖ (alt2AntisymFun_bound B)
+      map_add' := fun B₁ B₂ => by
+        ext v
+        simp only [AlternatingMap.coe_mkContinuous, alt2AntisymFun_apply,
+          ContinuousAlternatingMap.add_apply, add_apply]
+        ring
+      map_smul' := fun r B => by
+        ext v
+        simp only [AlternatingMap.coe_mkContinuous, alt2AntisymFun_apply,
+          ContinuousAlternatingMap.smul_apply, smul_apply, RingHom.id_apply,
+          Complex.real_smul]
+        ring }
+    1 (fun B => by
+      simp only [LinearMap.coe_mk, AddHom.coe_mk, one_mul]
+      exact (alt2AntisymFun B).mkContinuous_norm_le (norm_nonneg B) (alt2AntisymFun_bound B))
+
+lemma alt2Antisym_apply (B : E →L[ℝ] E →L[ℝ] ℂ) (v : Fin 2 → E) :
+    alt2Antisym B v = (B (v 0) (v 1) - B (v 1) (v 0)) / 2 := rfl
+
+/-- Currying of 2-forms, `A ↦ (v ↦ w ↦ A ![v, w])`, as a continuous linear map (through Mathlib's
+currying isometries). -/
+noncomputable def alt2Curry : (E [⋀^Fin 2]→L[ℝ] ℂ) →L[ℝ] (E →L[ℝ] E →L[ℝ] ℂ) :=
+  (ContinuousLinearMap.compL ℝ E (ContinuousMultilinearMap ℝ (fun _ : Fin 1 => E) ℂ) (E →L[ℝ] ℂ)
+      (continuousMultilinearCurryFin1 ℝ E ℂ).toContinuousLinearEquiv.toContinuousLinearMap).comp
+    ((continuousMultilinearCurryLeftEquiv ℝ (fun _ : Fin 2 => E) ℂ).toContinuousLinearEquiv.toContinuousLinearMap.comp
+      (ContinuousAlternatingMap.toContinuousMultilinearMapLI (𝕜 := ℝ) (E := E) (F := ℂ)
+        (ι := Fin 2)).toContinuousLinearMap)
+
+lemma alt2Curry_apply (A : E [⋀^Fin 2]→L[ℝ] ℂ) (v w : E) : alt2Curry A v w = A ![v, w] := by
+  simp only [alt2Curry, ContinuousLinearMap.comp_apply, ContinuousLinearMap.compL_apply,
+    LinearIsometryEquiv.coe_toContinuousLinearEquiv, ContinuousLinearEquiv.coe_coe,
+    continuousMultilinearCurryLeftEquiv_apply, continuousMultilinearCurryFin1_apply,
+    LinearIsometry.coe_toContinuousLinearMap,
+    ContinuousAlternatingMap.toContinuousMultilinearMapLI_apply]
+  have e : (Fin.cons v (Fin.snoc 0 w) : Fin 2 → E) = ![v, w] := by
+    funext i
+    fin_cases i
+    · rfl
+    · simp
+  rw [e]
+  rfl
+
+lemma alt2Curry_norm_le (A : E [⋀^Fin 2]→L[ℝ] ℂ) : ‖alt2Curry A‖ ≤ ‖A‖ := by
+  refine ContinuousLinearMap.opNorm_le_bound _ (norm_nonneg _) fun v => ?_
+  refine ContinuousLinearMap.opNorm_le_bound _ (by positivity) fun w => ?_
+  rw [alt2Curry_apply]
+  calc ‖A ![v, w]‖ ≤ ‖A‖ * ∏ i, ‖(![v, w] : Fin 2 → E) i‖ := A.le_opNorm _
+    _ = ‖A‖ * ‖v‖ * ‖w‖ := by
+      rw [Fin.prod_univ_two]
+      simp only [Matrix.cons_val_zero, Matrix.cons_val_one]
+      ring
+
+lemma alt2Curry_isBounded :
+    IsBoundedLinearMap ℝ (fun A : E [⋀^Fin 2]→L[ℝ] ℂ => alt2Curry A) :=
+  ⟨⟨fun A B => map_add alt2Curry A B, fun c A => map_smul alt2Curry c A⟩,
+    ⟨1, one_pos, fun A => by rw [one_mul]; exact alt2Curry_norm_le A⟩⟩
+
+lemma alt2Antisym_isBounded :
+    IsBoundedLinearMap ℝ (fun B : E →L[ℝ] E →L[ℝ] ℂ => (alt2Antisym B : E [⋀^Fin 2]→L[ℝ] ℂ)) :=
+  ⟨⟨fun A B => map_add alt2Antisym A B, fun c A => map_smul alt2Antisym c A⟩,
+    ⟨1, one_pos, fun B => by
+      rw [one_mul]
+      exact (alt2AntisymFun B).mkContinuous_norm_le (norm_nonneg B) (alt2AntisymFun_bound B)⟩⟩
+
+omit [NormedSpace ℝ E] in
+lemma precomp_isBounded {E' : Type*} [NormedAddCommGroup E'] [NormedSpace ℝ E'] :
+    IsBoundedLinearMap ℝ (fun L : E' →L[ℝ] F => (ContinuousLinearMap.compL ℝ E' F ℂ).flip L) :=
+  ⟨⟨fun A B => map_add _ A B, fun c A => map_smul _ c A⟩,
+    ⟨1, one_pos, fun L => by
+      rw [one_mul]
+      refine ContinuousLinearMap.opNorm_le_bound _ (norm_nonneg _) fun φ => ?_
+      rw [ContinuousLinearMap.flip_apply, ContinuousLinearMap.compL_apply, mul_comm]
+      exact ContinuousLinearMap.opNorm_comp_le _ _⟩⟩
+
+/-- The pull-back of a 2-form along a map: `x ↦ ω (f x) (Df x ·, Df x ·)`. -/
+noncomputable def pullbackForm (f : E → F) (ω : F → F [⋀^Fin 2]→L[ℝ] ℂ) :
+    E → E [⋀^Fin 2]→L[ℝ] ℂ :=
+  fun x => (ω (f x)).compContinuousLinearMap (fderiv ℝ f x)
+
+lemma pullbackForm_apply (f : E → F) (ω : F → F [⋀^Fin 2]→L[ℝ] ℂ) (x : E) (v : Fin 2 → E) :
+    pullbackForm f ω x v = ω (f x) (fun i => fderiv ℝ f x (v i)) := rfl
+
+lemma pullbackForm_eq_antisym (f : E → F) (ω : F → F [⋀^Fin 2]→L[ℝ] ℂ) (x : E) :
+    pullbackForm f ω x = alt2Antisym (((ContinuousLinearMap.compL ℝ E F ℂ).flip (fderiv ℝ f x)).comp
+      ((alt2Curry (ω (f x))).comp (fderiv ℝ f x))) := by
+  ext v
+  rw [alt2Antisym_apply, pullbackForm_apply]
+  simp only [ContinuousLinearMap.comp_apply, ContinuousLinearMap.flip_apply,
+    ContinuousLinearMap.compL_apply, alt2Curry_apply]
+  have hv : (fun i => fderiv ℝ f x (v i)) = ![fderiv ℝ f x (v 0), fderiv ℝ f x (v 1)] := by
+    funext i; fin_cases i <;> rfl
+  have hswap : (ω (f x)) ![fderiv ℝ f x (v 1), fderiv ℝ f x (v 0)] =
+      -(ω (f x)) ![fderiv ℝ f x (v 0), fderiv ℝ f x (v 1)] := by
+    have h : (ω (f x)) (![fderiv ℝ f x (v 0), fderiv ℝ f x (v 1)] ∘ Equiv.swap 0 1) =
+        -(ω (f x)) ![fderiv ℝ f x (v 0), fderiv ℝ f x (v 1)] :=
+      (ω (f x)).toAlternatingMap.map_swap _ (show (0 : Fin 2) ≠ 1 by simp)
+    have e : (![fderiv ℝ f x (v 0), fderiv ℝ f x (v 1)] ∘ Equiv.swap 0 1 : Fin 2 → F) =
+        ![fderiv ℝ f x (v 1), fderiv ℝ f x (v 0)] := by
+      funext i; fin_cases i <;> rfl
+    rw [e] at h
+    exact h
+  rw [hv, hswap]
+  ring
+
+/-- Smooth maps pull smooth 2-forms back to smooth 2-forms. -/
+theorem contDiff_pullbackForm {f : E → F} {ω : F → F [⋀^Fin 2]→L[ℝ] ℂ}
+    (hf : ∀ r : ℕ, ContDiff ℝ r f) (hω : ∀ r : ℕ, ContDiff ℝ r ω) (r : ℕ) :
+    ContDiff ℝ r (pullbackForm f ω) := by
+  have hL : ContDiff ℝ r (fderiv ℝ f) := (hf (r + 1)).fderiv_right (by push_cast; exact le_rfl)
+  have hT : ContDiff ℝ r (fun x => alt2Curry (ω (f x))) :=
+    (alt2Curry_isBounded (E := F)).contDiff.comp ((hω r).comp (hf r))
+  have hK : ContDiff ℝ r (fun x => (ContinuousLinearMap.compL ℝ E F ℂ).flip (fderiv ℝ f x)) :=
+    (precomp_isBounded (F := F) (E' := E)).contDiff.comp hL
+  have h := (alt2Antisym_isBounded (E := E)).contDiff.comp (hK.clm_comp (hT.clm_comp hL))
+  convert h using 1
+  funext x
+  exact pullbackForm_eq_antisym f ω x
+
+end PullbackForms
+
+/-! ### Change of variables for periods -/
+
+/-- `simplexPeriod (f^* ω) s = simplexPeriod ω (f ∘ s)` for smooth `f` and a smooth simplex `s`. -/
+lemma simplexPeriod_pullbackForm {n m : ℕ} {ω : AmbientForm (HSpace n) 2} {f : C(HSpace m, HSpace n)}
+    (hf : ∀ r : ℕ, ContDiff ℝ r f) {s : Simplex 2 (HSpace m)} (hs : IsSmoothSimplex s) :
+    simplexPeriod (pullbackForm f ω) s = simplexPeriod ω (pushSimplex f s) := by
+  let g := simplexExtension s
+  have hg_eq : g = Classical.choose hs := by simp [g, simplexExtension, hs]
+  have hspec := Classical.choose_spec hs
+  have hg_cd : ∀ r : ℕ, ContDiff ℝ r g := by rw [hg_eq]; exact hspec.1
+  have hgs : ∀ t : BarySimplex 2, g (fun i => t.val i.succ) = s t := by rw [hg_eq]; exact hspec.2
+  rw [simplexPeriod_eq_of_extension ω (g := fun u => f (g u))
+    (fun r => (hf r).comp (hg_cd r))
+    (fun t => by simp only [pushSimplex, ContinuousMap.comp_apply]; rw [hgs])]
+  show ∫ t in S_wp_hodge_conjecture.stdSimplex 2,
+    pullbackForm f ω (g t) (fun i => fderiv ℝ g t (Pi.single i (1 : ℝ))) = _
+  refine setIntegral_congr_fun (measurableSet_stdSimplex 2) fun t _ => ?_
+  have hfd : fderiv ℝ (fun u => f (g u)) t = (fderiv ℝ f (g t)).comp (fderiv ℝ g t) :=
+    fderiv_comp t (((hf 1).differentiable one_ne_zero) (g t))
+      (((hg_cd 1).differentiable one_ne_zero) t)
+  simp only [hfd, ContinuousLinearMap.comp_apply, pullbackForm_apply]
+
+/-- Change of variables: `period (f^* ω) c = period ω (f_# c)` for every smooth 2-chain `c`. -/
+theorem period_pullbackForm {n m : ℕ} {ω : AmbientForm (HSpace n) 2} {f : C(HSpace m, HSpace n)}
+    (hf : ∀ r : ℕ, ContDiff ℝ r f) {c : Chain 2 (HSpace m)} (hc : IsSmoothChain c) :
+    period (pullbackForm f ω) c = period ω (pushChain f c) := by
+  have hsum : c = ∑ s ∈ c.support, (c s) • Finsupp.single s (1 : ℚ) := by
+    conv_lhs => rw [← Finsupp.sum_single c]
+    rw [Finsupp.sum]
+    refine Finset.sum_congr rfl fun s _ => ?_
+    simp [Finsupp.smul_single]
+  rw [hsum, map_sum, pn_period_sum, pn_period_sum]
+  refine Finset.sum_congr rfl fun s hs => ?_
+  rw [map_smul, period_smul, period_smul, pushChain_single, pn_period_single, pn_period_single,
+    simplexPeriod_pullbackForm hf (hc s (Finsupp.mem_support_iff.1 hs))]
+
+/-! ### Rational curves with an ambient detecting form -/
+
+/-- On a smooth rational curve, a smooth 2-cycle bounds iff its period against the smooth ambient
+2-form `ψ^* ω_FS` vanishes. -/
+theorem rational_deg2_bounds_iff_form {n : ℕ} {X : Set (HSpace n)} {φ : C(HSpace 1, HSpace n)}
+    {ψ : C(HSpace n, HSpace 1)} (hφ : ∀ r : ℕ, ContDiff ℝ r φ) (hψ : ∀ r : ℕ, ContDiff ℝ r ψ)
+    (hφX : ∀ Q ∈ CP1, φ Q ∈ X) (hψX : ∀ P ∈ X, ψ P ∈ CP1) (hφψ : ∀ P ∈ X, φ (ψ P) = P)
+    {c : Chain 2 (HSpace n)} (hcX : ChainIn X c) (hcS : IsSmoothChain c) (hcC : boundary 1 c = 0) :
+    (∀ r : ℕ, ContDiff ℝ r (pullbackForm ψ p1_omegaFS)) ∧
+    ((∃ b : Chain 3 (HSpace n), ChainIn X b ∧ IsSmoothChain b ∧ boundary 2 b = c) ↔
+      period (pullbackForm ψ p1_omegaFS) c = 0) := by
+  refine ⟨contDiff_pullbackForm hψ p1_contDiff_omegaFS, ?_⟩
+  rw [period_pullbackForm hψ hcS]
+  exact rational_deg2_bounds_iff hφ hψ hφX hψX hφψ hcX hcS hcC
+
+/-- The conic, with the ambient detecting form `vrPsi^* ω_FS`. -/
+theorem conic_deg2_bounds_iff_form {c : Chain 2 (HSpace 2)} (hcX : ChainIn conic c)
+    (hcS : IsSmoothChain c) (hcC : boundary 1 c = 0) :
+    (∀ r : ℕ, ContDiff ℝ r (pullbackForm vrPsiC p1_omegaFS)) ∧
+    ((∃ b : Chain 3 (HSpace 2), ChainIn conic b ∧ IsSmoothChain b ∧ boundary 2 b = c) ↔
+      period (pullbackForm vrPsiC p1_omegaFS) c = 0) :=
+  rational_deg2_bounds_iff_form vr_contDiff_phi vr_contDiff_psi (fun _ hQ => vr_phi_mem hQ)
+    (fun _ hP => vr_psi_mem hP) (fun _ hP => vr_phi_psi hP) hcX hcS hcC
+
 end OMA.HodgeStokesBridge
