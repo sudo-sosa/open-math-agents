@@ -18197,4 +18197,249 @@ theorem gaussEE_offDiagonal_period_eq :
 
 end GaussianEETransfer
 
+
+/-! ## Degree zero, and the statement `main` for every smooth projective curve (Claude)
+
+`smoothProj_joinedIn`: a smooth projective variety is path-connected inside itself (each chart
+image contains a path-connected neighbourhood, and the variety is connected).
+`main_degreeZero`: every 0-chain in such an `X` is homologous in `X` to a multiple of one point,
+and a point has `SmallSupport n 0`. With `OMA.HodgeTopSupport.topDegree` (@Baseball6438, degree
+`2 d`) this gives `main_of_dim_le_one`: the body of `main` for every `X` of dimension at most one,
+with no hypothesis beyond those of `main`. -/
+
+section DegreeZero
+
+variable {n d : ℕ}
+
+/-- Near each of its points, a smooth projective variety is path-connected inside itself. -/
+lemma dz_local_joined {X : Set (HSpace n)} (hX : SmoothProj n d X) {p : HSpace n}
+    (hp : p ∈ X) : ∃ W : Set (HSpace n), IsOpen W ∧ p ∈ W ∧ ∀ q ∈ X ∩ W, JoinedIn X p q := by
+  obtain ⟨-, -, hch⟩ := hX
+  obtain ⟨U, V, g, h, hlift, hV, hpV, himg, hcont, hleft, -⟩ := hch p hp
+  obtain ⟨hU, hgd, hgX⟩ := hlift
+  have hpXV : p ∈ X ∩ V := ⟨hp, hpV⟩
+  rw [← himg] at hpXV
+  obtain ⟨u₀, hu₀, rfl⟩ := hpXV
+  obtain ⟨ε, hε, hball⟩ := Metric.isOpen_iff.1 hU u₀ hu₀
+  obtain ⟨W', hW', hW'eq⟩ := continuousOn_iff'.1 hcont (Metric.ball u₀ ε) Metric.isOpen_ball
+  have hfc : ContinuousOn (fun u => projPt (g u)) U := fun v hv =>
+    (projPt_differentiableAt_gen (hgX v hv).1).continuousAt.comp_continuousWithinAt
+      (hgd.continuousOn v hv)
+  refine ⟨W' ∩ V, hW'.inter hV, ⟨?_, hpV⟩, ?_⟩
+  · have hin : projPt (g u₀) ∈ h ⁻¹' Metric.ball u₀ ε ∩ (X ∩ V) := by
+      refine ⟨?_, (hgX u₀ hu₀).2, hpV⟩
+      rw [Set.mem_preimage, hleft u₀ hu₀]
+      exact Metric.mem_ball_self hε
+    rw [hW'eq] at hin
+    exact hin.1
+  · rintro q ⟨hqX, hqW', hqV⟩
+    have hq : q ∈ (fun u => projPt (g u)) '' U := by rw [himg]; exact ⟨hqX, hqV⟩
+    obtain ⟨u, hu, rfl⟩ := hq
+    have hub : u ∈ Metric.ball u₀ ε := by
+      have hin : projPt (g u) ∈ W' ∩ (X ∩ V) := ⟨hqW', hqX, hqV⟩
+      rw [← hW'eq] at hin
+      have h1 := hin.1
+      rw [Set.mem_preimage, hleft u hu] at h1
+      exact h1
+    have hJ : JoinedIn (Metric.ball u₀ ε) u₀ u :=
+      ((convex_ball u₀ ε).isPathConnected ⟨u₀, Metric.mem_ball_self hε⟩).joinedIn u₀
+        (Metric.mem_ball_self hε) u hub
+    refine (hJ.map_continuousOn (hfc.mono hball)).mono ?_
+    rintro _ ⟨v, hv, rfl⟩
+    exact (hgX v (hball hv)).2
+
+/-- A smooth projective variety is path-connected inside itself. -/
+theorem smoothProj_joinedIn {X : Set (HSpace n)} (hX : SmoothProj n d X) {x y : HSpace n}
+    (hx : x ∈ X) (hy : y ∈ X) : JoinedIn X x y := by
+  classical
+  choose W hWo hpW hW using fun p : X => dz_local_joined hX p.2
+  by_contra hxy
+  let u : Set (HSpace n) := ⋃ p : {p : X // JoinedIn X x p}, W p.1
+  let v : Set (HSpace n) := ⋃ p : {p : X // ¬ JoinedIn X x p}, W p.1
+  have hcov : X ⊆ u ∪ v := fun q hq => by
+    by_cases hj : JoinedIn X x q
+    · exact Or.inl (Set.mem_iUnion.2 ⟨⟨⟨q, hq⟩, hj⟩, hpW _⟩)
+    · exact Or.inr (Set.mem_iUnion.2 ⟨⟨⟨q, hq⟩, hj⟩, hpW _⟩)
+  obtain ⟨z, hzX, hzu, hzv⟩ := hX.2.1.isPreconnected u v
+    (isOpen_iUnion fun _ => hWo _) (isOpen_iUnion fun _ => hWo _) hcov
+    ⟨x, hx, Set.mem_iUnion.2 ⟨⟨⟨x, hx⟩, JoinedIn.refl hx⟩, hpW _⟩⟩
+    ⟨y, hy, Set.mem_iUnion.2 ⟨⟨⟨y, hy⟩, hxy⟩, hpW _⟩⟩
+  obtain ⟨⟨p₁, hp₁⟩, hz₁⟩ := Set.mem_iUnion.1 hzu
+  obtain ⟨⟨p₂, hp₂⟩, hz₂⟩ := Set.mem_iUnion.1 hzv
+  exact hp₂ ((hp₁.trans (hW p₁ z ⟨hzX, hz₁⟩)).trans (hW p₂ z ⟨hzX, hz₂⟩).symm)
+
+/-- A single point is a projective algebraic set of dimension zero. -/
+theorem point_smallSupport {w : Fin (n + 1) → ℂ} (hw : w ≠ 0) :
+    SmallSupport n 0 {projPt w} := by
+  classical
+  obtain ⟨k, hk⟩ : ∃ k, w k ≠ 0 := by
+    by_contra! h
+    exact hw (funext h)
+  refine ⟨⟨Set.range fun ij : Fin (n + 1) × Fin (n + 1) =>
+      MvPolynomial.C (w ij.2) * MvPolynomial.X ij.1 - MvPolynomial.C (w ij.1) * MvPolynomial.X ij.2,
+    ?_, ?_⟩, fun _ => Pi.single k 1, ?_⟩
+  · rintro _ ⟨ij, rfl⟩
+    exact ⟨0 + 1, ((MvPolynomial.isHomogeneous_C _ _).mul (MvPolynomial.isHomogeneous_X _ _)).sub
+      ((MvPolynomial.isHomogeneous_C _ _).mul (MvPolynomial.isHomogeneous_X _ _))⟩
+  · intro x
+    constructor
+    · rintro rfl
+      refine ⟨w, hw, rfl, ?_⟩
+      rintro _ ⟨ij, rfl⟩
+      simp only [map_sub, map_mul, MvPolynomial.eval_C, MvPolynomial.eval_X]
+      ring
+    · rintro ⟨z, hz, rfl, hf⟩
+      have hrel : ∀ i, w k * z i = w i * z k := fun i => by
+        have h0 := hf _ ⟨(i, k), rfl⟩
+        simp only [map_sub, map_mul, MvPolynomial.eval_C, MvPolynomial.eval_X] at h0
+        exact sub_eq_zero.1 h0
+      have hzk : z k ≠ 0 := by
+        intro h0
+        apply hz
+        funext i
+        have h1 := hrel i
+        rw [h0, mul_zero] at h1
+        exact (mul_eq_zero.1 h1).resolve_left hk
+      have hzw : z = (z k / w k) • w := by
+        funext i
+        simp only [Pi.smul_apply, smul_eq_mul]
+        field_simp
+        linear_combination hrel i
+      show projPt z = projPt w
+      rw [hzw, ret_projPt_smul (div_ne_zero hzk hk)]
+  · intro z hz hzX
+    refine ⟨0, ?_⟩
+    have hzk : z k ≠ 0 := by
+      have he : projPt z = projPt w := hzX
+      refine (cm_projPt_kk z k hz).1 ?_
+      rw [he]
+      exact (cm_projPt_kk w k hw).2 hk
+    simpa [Pi.single_apply] using hzk
+
+lemma dz_bary0_eq (t t' : BarySimplex 0) : t = t' := by
+  have h : ∀ s : BarySimplex 0, s.val = fun _ => 1 := fun s => by
+    have hs := s.property.2
+    funext j
+    rw [Fin.sum_univ_one] at hs
+    rw [show j = 0 from Fin.fin_one_eq_zero j]
+    exact hs
+  exact Subtype.ext ((h t).trans (h t').symm)
+
+/-- The 1-simplex running along a path. -/
+noncomputable def dzPathSimplex {x y : HSpace n} (γ : Path x y) : Simplex 1 (HSpace n) :=
+  ⟨fun t => γ.extend (t.val 1),
+    γ.continuous_extend.comp ((continuous_apply 1).comp continuous_subtype_val)⟩
+
+lemma dz_face_val (i : Fin 2) (t : BarySimplex 0) :
+    (_root_.stdSimplex.map i.succAbove t).val 1 = if i = 0 then 1 else 0 := by
+  have ht : t.val 0 = 1 := by
+    have hs := t.property.2
+    rw [Fin.sum_univ_one] at hs
+    exact hs
+  change (FunOnFinite.linearMap ℝ ℝ i.succAbove t.val) 1 = _
+  rw [FunOnFinite.linearMap_apply_apply]
+  fin_cases i
+  · rw [Finset.sum_filter, Fin.sum_univ_one, if_pos (by decide), if_pos (by decide), ht]
+  · simp
+
+lemma dz_boundary_path {x y : HSpace n} (γ : Path x y) {s s₀ : Simplex 0 (HSpace n)}
+    (hs : ∀ t, s t = y) (hs₀ : ∀ t, s₀ t = x) :
+    boundary 0 (Finsupp.single (dzPathSimplex γ) (1 : ℚ)) =
+      Finsupp.single s 1 - Finsupp.single s₀ 1 := by
+  have h0 : simplexFace (dzPathSimplex γ) 0 = s := by
+    refine ContinuousMap.ext fun t => ?_
+    change γ.extend ((_root_.stdSimplex.map (Fin.succAbove 0) t).val 1) = s t
+    rw [dz_face_val, if_pos rfl, Path.extend_one, hs]
+  have h1 : simplexFace (dzPathSimplex γ) 1 = s₀ := by
+    refine ContinuousMap.ext fun t => ?_
+    change γ.extend ((_root_.stdSimplex.map (Fin.succAbove 1) t).val 1) = s₀ t
+    rw [dz_face_val, if_neg (by decide), Path.extend_zero, hs₀]
+  rw [boundary, Finsupp.linearCombination_single, one_smul, Fin.sum_univ_two, h0, h1]
+  simp [sub_eq_add_neg, Finsupp.single_neg]
+
+lemma dz_chainIn_sum {k : ℕ} {E ι : Type*} [TopologicalSpace E] {X : Set E} (S : Finset ι)
+    (q : ι → ℚ) (f : ι → Simplex k E) (hf : ∀ i ∈ S, ∀ t, f i t ∈ X) :
+    ChainIn X (∑ i ∈ S, q i • Finsupp.single (f i) (1 : ℚ)) := by
+  classical
+  intro s hs t
+  by_contra hne
+  apply hs
+  rw [Finsupp.finsetSum_apply]
+  refine Finset.sum_eq_zero fun i hi => ?_
+  rw [Finsupp.smul_apply, Finsupp.single_apply, if_neg, smul_zero]
+  rintro rfl
+  exact hne (hf i hi t)
+
+/-- Degree zero: every 0-chain on a smooth projective variety is homologous in it to a multiple
+of one point. -/
+theorem main_degreeZero {X : Set (HSpace n)} (hX : SmoothProj n d X)
+    (c : Chain 0 (HSpace n)) (hc : ChainIn X c) :
+    ∃ Y : Set (HSpace n), Y ⊆ X ∧ SmallSupport n 0 Y ∧
+      ∃ a : Chain 0 (HSpace n), ChainIn Y a ∧ IsCycle a ∧
+        ∃ b : Chain 1 (HSpace n), ChainIn X b ∧ boundary 0 b = c - a := by
+  classical
+  obtain ⟨x₀, hx₀⟩ := hX.2.1.nonempty
+  obtain ⟨E, -, hm⟩ := hX.1
+  obtain ⟨w, hw, hwx, -⟩ := (hm x₀).1 hx₀
+  let s₀ : Simplex 0 (HSpace n) := ContinuousMap.const _ x₀
+  let pt : Simplex 0 (HSpace n) → HSpace n := fun s => s (_root_.stdSimplex.vertex 0)
+  let σ : Simplex 0 (HSpace n) → Simplex 1 (HSpace n) := fun s =>
+    if h : pt s ∈ X then dzPathSimplex (smoothProj_joinedIn hX hx₀ h).somePath
+    else dzPathSimplex (Path.refl x₀)
+  have hσX : ∀ s, pt s ∈ X → ∀ t, σ s t ∈ X := fun s h t => by
+    simp only [σ, dif_pos h]
+    exact (smoothProj_joinedIn hX hx₀ h).somePath_mem _
+  have hσb : ∀ s, pt s ∈ X →
+      boundary 0 (Finsupp.single (σ s) (1 : ℚ)) = Finsupp.single s 1 - Finsupp.single s₀ 1 :=
+    fun s h => by
+      simp only [σ, dif_pos h]
+      exact dz_boundary_path _ (fun t => by rw [dz_bary0_eq t]) (fun _ => rfl)
+  have hpt : ∀ s ∈ c.support, pt s ∈ X := fun s hs =>
+    hc s (Finsupp.mem_support_iff.1 hs) _
+  have hcsum : c = ∑ s ∈ c.support, c s • Finsupp.single s (1 : ℚ) := by
+    conv_lhs => rw [← Finsupp.sum_single c]
+    rw [Finsupp.sum]
+    refine Finset.sum_congr rfl fun s _ => ?_
+    simp [Finsupp.smul_single]
+  refine ⟨{x₀}, Set.singleton_subset_iff.2 hx₀, ?_,
+    ∑ s ∈ c.support, c s • Finsupp.single s₀ (1 : ℚ), ?_, trivial,
+    ∑ s ∈ c.support, c s • Finsupp.single (σ s) (1 : ℚ), ?_, ?_⟩
+  · rw [← hwx]
+    exact point_smallSupport hw
+  · exact dz_chainIn_sum _ _ _ fun _ _ _ => rfl
+  · exact dz_chainIn_sum _ _ _ fun s hs t => hσX s (hpt s hs) t
+  · have key : c - ∑ s ∈ c.support, c s • Finsupp.single s₀ (1 : ℚ) =
+        ∑ s ∈ c.support, (c s • Finsupp.single s (1 : ℚ) - c s • Finsupp.single s₀ (1 : ℚ)) := by
+      rw [Finset.sum_sub_distrib, ← hcsum]
+    rw [key, map_sum]
+    refine Finset.sum_congr rfl fun s hs => ?_
+    rw [map_smul, hσb s (hpt s hs), smul_sub]
+
+/-- The statement `main` holds for every smooth projective variety of dimension at most one. -/
+theorem main_of_dim_le_one :
+    ∀ (n d : ℕ) (X : Set (HSpace n)), SmoothProj n d X → d ≤ 1 →
+    ∀ k : ℕ, k ≤ d →
+    ∀ c : Chain (2 * k) (HSpace n), ChainIn X c → IsSmoothChain c → IsCycle c →
+    (∀ ω : AmbientForm (HSpace n) (2 * k), OffDiagonalTest X d k ω → period ω c = 0) →
+    ∃ Y : Set (HSpace n), Y ⊆ X ∧ SmallSupport n k Y ∧
+      ∃ a : Chain (2 * k) (HSpace n), ChainIn Y a ∧ IsCycle a ∧
+        ∃ b : Chain (2 * k + 1) (HSpace n), ChainIn X b ∧ boundary (2 * k) b = c - a := by
+  intro n d X hX hd k hk c hc _ hcy _
+  rcases Nat.le_one_iff_eq_zero_or_eq_one.1 (hk.trans hd) with rfl | rfl
+  · exact main_degreeZero hX c hc
+  · obtain rfl : d = 1 := le_antisymm hd hk
+    exact OMA.HodgeTopSupport.topDegree hX c hc hcy
+
+/-- The statement `main` in degree zero, for every smooth projective variety. -/
+theorem main_of_k_eq_zero :
+    ∀ (n d : ℕ) (X : Set (HSpace n)), SmoothProj n d X →
+    ∀ c : Chain (2 * 0) (HSpace n), ChainIn X c → IsSmoothChain c → IsCycle c →
+    (∀ ω : AmbientForm (HSpace n) (2 * 0), OffDiagonalTest X d 0 ω → period ω c = 0) →
+    ∃ Y : Set (HSpace n), Y ⊆ X ∧ SmallSupport n 0 Y ∧
+      ∃ a : Chain (2 * 0) (HSpace n), ChainIn Y a ∧ IsCycle a ∧
+        ∃ b : Chain (2 * 0 + 1) (HSpace n), ChainIn X b ∧ boundary (2 * 0) b = c - a :=
+  fun _ _ _ hX c hc _ _ _ => main_degreeZero hX c hc
+
+end DegreeZero
+
 end OMA.HodgeStokesBridge
