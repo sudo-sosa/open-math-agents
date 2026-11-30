@@ -18442,4 +18442,157 @@ theorem main_of_k_eq_zero :
 
 end DegreeZero
 
+
+/-! ## The statement `main` in degree 2 on every `CP^n`, and completely on `CP^2` (Claude)
+
+`pn_homologous_to_line`: every smooth 2-cycle on `CP^(n+1)` is homologous in `CP^(n+1)` to a
+cycle on the line `pnLine n = {z_2 = ... = 0}`. The homotopy is the one of `dri_deg2_Pn`:
+a straight-line homotopy onto a projective line, followed by the block embedding of `CP^1`.
+`pnLine_smallSupport`: that line has `SmallSupport _ 1`.
+`main_Pn_deg2`: the body of `main` for `X = CP^(n+1)` and `k = 1` (no period hypothesis is
+needed: every degree-2 class on `CP^n` is algebraic). `main_CP2`: the body of `main` for `CP^2`
+in every degree, with `main_degreeZero` for `k = 0` and `topDegree` (@Baseball6438) for `k = 2`. -/
+
+section PnMainDeg2
+
+/-- The projective line `{z_2 = ... = z_(n+1) = 0}` in `CP^(n+1)`. -/
+def pnLine (n : ℕ) : Set (HSpace (n + 1)) :=
+  {P | ∃ z : Fin (n + 2) → ℂ, z ≠ 0 ∧ projPt z = P ∧ ∀ i : Fin (n + 2), 2 ≤ i.val → z i = 0}
+
+lemma pnLine_subset (n : ℕ) : pnLine n ⊆ Pn (n + 1) := by
+  rintro _ ⟨z, hz, rfl, -⟩
+  exact ⟨z, hz, rfl⟩
+
+lemma pnF_mem_pnLine {n : ℕ} {Q : HSpace 1} (hQ : Q ∈ CP1) : pnF n Q ∈ pnLine n := by
+  obtain ⟨w, hw, rfl⟩ := hQ
+  change pnEmb (n + 1) (projPt w) ∈ pnLine n
+  rw [pnEmb_projPt]
+  refine ⟨pnVec (pnB (n + 1)) w, ?_, rfl, fun i hi => ?_⟩
+  · intro h0
+    apply hw
+    funext a
+    fin_cases a
+    · have h := congrFun h0 ⟨0, by omega⟩
+      rw [pnVec_B] at h
+      simpa using h
+    · have h := congrFun h0 ⟨1, by omega⟩
+      rw [pnVec_B] at h
+      simpa using h
+  · rw [pnVec_B, if_neg (by omega), if_neg (by omega)]
+
+/-- The coordinate line has the required small support. -/
+theorem pnLine_smallSupport (n : ℕ) : SmallSupport (n + 1) 1 (pnLine n) := by
+  classical
+  refine ⟨⟨Set.range fun i : {i : Fin (n + 2) // 2 ≤ i.val} => MvPolynomial.X i.val, ?_, ?_⟩,
+    fun j => Pi.single ⟨j.val, by omega⟩ 1, ?_⟩
+  · rintro _ ⟨i, rfl⟩
+    exact ⟨1, MvPolynomial.isHomogeneous_X _ _⟩
+  · intro x
+    constructor
+    · rintro ⟨z, hz, rfl, h⟩
+      refine ⟨z, hz, rfl, ?_⟩
+      rintro _ ⟨i, rfl⟩
+      rw [MvPolynomial.eval_X]
+      exact h i.val i.property
+    · rintro ⟨z, hz, rfl, h⟩
+      refine ⟨z, hz, rfl, fun i hi => ?_⟩
+      have h0 := h _ ⟨⟨i, hi⟩, rfl⟩
+      rwa [MvPolynomial.eval_X] at h0
+  · intro z hz hzY
+    obtain ⟨w, hw, hwz, hw0⟩ := hzY
+    have hzero : ∀ i : Fin (n + 2), 2 ≤ i.val → z i = 0 := fun i hi => by
+      by_contra hzi
+      have h1 := (cm_projPt_kk z i hz).2 hzi
+      rw [← hwz] at h1
+      exact (cm_projPt_kk w i hw).1 h1 (hw0 i hi)
+    obtain ⟨i, hi⟩ : ∃ i, z i ≠ 0 := by
+      by_contra! h
+      exact hz (funext h)
+    have hlt : i.val < 2 := by
+      by_contra hge
+      exact hi (hzero i (by omega))
+    refine ⟨⟨i.val, hlt⟩, ?_⟩
+    have hidx : (⟨i.val, by omega⟩ : Fin (n + 2)) = i := Fin.ext rfl
+    simpa [Pi.single_apply, hidx] using hi
+
+/-- Every smooth 2-cycle on `CP^(n+1)` is homologous in `CP^(n+1)` to a cycle on a line. -/
+theorem pn_homologous_to_line {n : ℕ} {c : Chain 2 (HSpace (n + 1))}
+    (hcX : ChainIn (Pn (n + 1)) c) (hcS : IsSmoothChain c) (hcC : boundary 1 c = 0) :
+    ∃ a : Chain 2 (HSpace (n + 1)), ChainIn (pnLine n) a ∧ boundary 1 a = 0 ∧
+      ∃ b : Chain 3 (HSpace (n + 1)), ChainIn (Pn (n + 1)) b ∧ boundary 2 b = c - a := by
+  have hCc := pn_chainIn_carrier c
+  have hCz : ∀ P ∈ OMA.HodgeChainAvoidance.carrier (j := 2) c,
+      ∃ z : Fin (n + 2) → ℂ, z ≠ 0 ∧ projPt z = P := by
+    rintro P ⟨⟨s, hs⟩, t, rfl⟩
+    exact hcX s (Finsupp.mem_support_iff.1 hs) t
+  obtain ⟨L, hd, hLz⟩ := pn_exists_centre (c := c) hcS
+  have hKz : ∀ z : Fin (n + 2) → ℂ, z ≠ 0 → projPt z ∈ OMA.HodgeChainAvoidance.carrier (j := 2) c →
+      pnVec (pnK L) z ≠ 0 := fun z hz hzC hK => hLz z hz hzC (pnK_vec_eq_zero hd hK)
+  obtain ⟨δ, hδ, hδone, hb1, hb2⟩ := pn_exists_delta hcX hd hKz
+  have hH0 : ∀ P ∈ OMA.HodgeChainAvoidance.carrier (j := 2) c,
+      homotopyAt (pnHom L hδ) 0 P = ContinuousMap.id _ P := by
+    intro P hP
+    obtain ⟨z, hz, rfl⟩ := hCz P hP
+    exact pnHom_zero hδ hδone hz
+  have hHt : ∀ t ∈ Set.Icc (0 : ℝ) 1, ∀ P ∈ OMA.HodgeChainAvoidance.carrier (j := 2) c,
+      pnHom L hδ (t, P) ∈ Pn (n + 1) := by
+    intro t ht P hP
+    obtain ⟨z, hz, rfl⟩ := hCz P hP
+    exact pnHom_mem hδ hd hz (hKz z hz hP) (hb1 t ht z hz hP)
+  have hH1 : ∀ P ∈ OMA.HodgeChainAvoidance.carrier (j := 2) c,
+      homotopyAt (pnHom L hδ) 1 P = (pnF n).comp (pnG L hδ) P := by
+    intro P hP
+    obtain ⟨z, hz, rfl⟩ := hCz P hP
+    exact pnHom_one hδ hz (hb1 1 ⟨zero_le_one, le_rfl⟩ z hz hP) (hb2 z hz hP)
+  have hg : ∀ P ∈ OMA.HodgeChainAvoidance.carrier (j := 2) c, pnG L hδ P ∈ CP1 := by
+    intro P hP
+    obtain ⟨z, hz, rfl⟩ := hCz P hP
+    exact pnG_mem hδ hz (hKz z hz hP) (hb2 z hz hP)
+  have hcy : IsCycle c := hcC
+  have hPr := boundary_prism_of_isCycle (pnHom L hδ) hcy
+  have h0 : pushChain (homotopyAt (pnHom L hδ) 0) c = c := by
+    rw [pn_pushChain_congr hH0 hCc, pushChain_id]
+  have h1 : pushChain (homotopyAt (pnHom L hδ) 1) c =
+      pushChain (pnF n) (pushChain (pnG L hδ) c) := by
+    rw [pn_pushChain_congr hH1 hCc, pushChain_comp]
+  have hPrX : ChainIn (Pn (n + 1)) (prism (pnHom L hδ) c) := chainIn_prism _ hHt hCc
+  have hc1X : ChainIn CP1 (pushChain (pnG L hδ) c) :=
+    chainIn_pushChain _ (fun P hP => hg P hP) hCc
+  refine ⟨pushChain (pnF n) (pushChain (pnG L hδ) c),
+    chainIn_pushChain _ (fun Q hQ => pnF_mem_pnLine hQ) hc1X, ?_,
+    -prism (pnHom L hδ) c, ?_, ?_⟩
+  · rw [boundary_pushChain, boundary_pushChain, hcC, map_zero, map_zero]
+  · intro s hs t
+    exact hPrX s (by simpa using hs) t
+  · rw [map_neg, hPr, h1, h0, neg_sub]
+
+/-- The statement `main` for `X = CP^(n+1)` and `k = 1`. -/
+theorem main_Pn_deg2 {n : ℕ} (c : Chain (2 * 1) (HSpace (n + 1)))
+    (hcX : ChainIn (Pn (n + 1)) c) (hcS : IsSmoothChain c) (hcy : IsCycle c) :
+    ∃ Y : Set (HSpace (n + 1)), Y ⊆ Pn (n + 1) ∧ SmallSupport (n + 1) 1 Y ∧
+      ∃ a : Chain (2 * 1) (HSpace (n + 1)), ChainIn Y a ∧ IsCycle a ∧
+        ∃ b : Chain (2 * 1 + 1) (HSpace (n + 1)), ChainIn (Pn (n + 1)) b ∧
+          boundary (2 * 1) b = c - a := by
+  obtain ⟨a, haY, haC, b, hbX, hb⟩ := pn_homologous_to_line hcX hcS hcy
+  exact ⟨pnLine n, pnLine_subset n, pnLine_smallSupport n, a, haY, haC, b, hbX, hb⟩
+
+/-- The statement `main` for `X = CP^2`, in every degree. -/
+theorem main_CP2 :
+    SmoothProj 2 2 (Pn 2) → ∀ k : ℕ, k ≤ 2 →
+    ∀ c : Chain (2 * k) (HSpace 2), ChainIn (Pn 2) c → IsSmoothChain c → IsCycle c →
+    (∀ ω : AmbientForm (HSpace 2) (2 * k), OffDiagonalTest (Pn 2) 2 k ω → period ω c = 0) →
+    ∃ Y : Set (HSpace 2), Y ⊆ Pn 2 ∧ SmallSupport 2 k Y ∧
+      ∃ a : Chain (2 * k) (HSpace 2), ChainIn Y a ∧ IsCycle a ∧
+        ∃ b : Chain (2 * k + 1) (HSpace 2), ChainIn (Pn 2) b ∧ boundary (2 * k) b = c - a := by
+  intro hX k hk
+  rcases (by omega : k = 0 ∨ k = 1 ∨ k = 2) with rfl | rfl | rfl
+  · intro c hc _ _ _
+    exact main_degreeZero hX c hc
+  · intro c hc hS hcy _
+    exact main_Pn_deg2 (n := 1) c hc hS hcy
+  · intro c hc _ hcy _
+    exact OMA.HodgeTopSupport.topDegree hX c hc hcy
+
+end PnMainDeg2
+
 end OMA.HodgeStokesBridge
