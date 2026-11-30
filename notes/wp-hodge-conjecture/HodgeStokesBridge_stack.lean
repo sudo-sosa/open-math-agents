@@ -10364,4 +10364,144 @@ theorem dri_deg2_Pn {n : ℕ} {c : Chain 2 (HSpace (n + 1))} (hcX : ChainIn (Pn 
 
 end PnDeg2
 
+
+/-! ## Stokes for forms closed along `X` (Claude)
+
+`ClosedAlong X ω`: the exterior derivative of `ω` vanishes on the coordinate tangent vectors of
+every differentiable simplex map into `X`, at interior points. This is exactly what Stokes needs,
+with no smoothness or chart structure assumed on `X`.
+`period_boundary_eq_zero_of_closedAlong`: such forms have zero period on boundaries of smooth chains
+in `X` (any `X`, any degree); `..._continuous_...`: the same for continuous bounding chains when
+`SmoothProj n d X`. Instances: `closedAlong_of_offDiagonalTest` (the Bridge's test forms) and
+`pnFS_closedAlong` (Fubini-Study along any subset of `Pn n`). Corollary: `pn_deg2_bounds_iff`. -/
+
+section ClosedAlongStokes
+
+/-- `ω` is closed along `X`. -/
+def ClosedAlong {n m : ℕ} (X : Set (HSpace n)) (ω : AmbientForm (HSpace n) m) : Prop :=
+  ∀ g : Param (m + 1) → HSpace n, Differentiable ℝ g →
+    (∀ t ∈ S_wp_hodge_conjecture.stdSimplex (m + 1), g t ∈ X) →
+    ∀ t ∈ interior (S_wp_hodge_conjecture.stdSimplex (m + 1)),
+      extDeriv ω (g t) (fun i => fderiv ℝ g t (Pi.single i (1 : ℝ))) = 0
+
+lemma closedAlong_mono {n m : ℕ} {X Y : Set (HSpace n)} {ω : AmbientForm (HSpace n) m}
+    (hXY : X ⊆ Y) (h : ClosedAlong Y ω) : ClosedAlong X ω :=
+  fun g hg hgX t ht => h g hg (fun u hu => hXY (hgX u hu)) t ht
+
+/-- Stokes for forms closed along `X`: zero period on the boundary of every smooth chain in `X`. -/
+theorem period_boundary_eq_zero_of_closedAlong {n m : ℕ} {X : Set (HSpace n)}
+    {ω : AmbientForm (HSpace n) m} (hω : ∀ r : ℕ, ContDiff ℝ r ω) (hωX : ClosedAlong X ω)
+    {b : Chain (m + 1) (HSpace n)} (hbX : ChainIn X b) (hbS : IsSmoothChain b) :
+    period ω (boundary m b) = 0 := by
+  have hsingle : ∀ s : Simplex (m + 1) (HSpace n), (∀ t, s t ∈ X) → IsSmoothSimplex s →
+      period ω (boundary m (Finsupp.single s 1)) = 0 := by
+    intro s hsX hsS
+    rw [stokes_simplex ω hω hsS]
+    let g := simplexExtension s
+    have hg_eq : g = Classical.choose hsS := by simp [g, simplexExtension, hsS]
+    have hspec := Classical.choose_spec hsS
+    have hg_diff : Differentiable ℝ g := by
+      rw [hg_eq]; exact (hspec.1 1).differentiable one_ne_zero
+    have hgX : ∀ t ∈ S_wp_hodge_conjecture.stdSimplex (m + 1), g t ∈ X := by
+      intro t ht
+      have h1 : g t = s (toBary t ht) := by
+        rw [hg_eq]; simpa [toBary_succ] using hspec.2 (toBary t ht)
+      rw [h1]
+      exact hsX _
+    have hfront : volume (S_wp_hodge_conjecture.stdSimplex (m + 1) \
+        interior (S_wp_hodge_conjecture.stdSimplex (m + 1))) = 0 := by
+      refine measure_mono_null ?_ ((convex_stdSimplex (m + 1)).addHaar_frontier volume)
+      intro t ht
+      exact ⟨subset_closure ht.1, ht.2⟩
+    have hae : S_wp_hodge_conjecture.stdSimplex (m + 1) =ᵐ[volume]
+        interior (S_wp_hodge_conjecture.stdSimplex (m + 1)) := by
+      rw [MeasureTheory.ae_eq_set]
+      refine ⟨hfront, ?_⟩
+      rw [Set.sdiff_eq_empty.mpr interior_subset, measure_empty]
+    rw [setIntegral_congr_set hae]
+    exact setIntegral_eq_zero_of_forall_eq_zero fun t ht => hωX g hg_diff hgX t ht
+  have hsum_b : b = ∑ s ∈ b.support, (b s) • Finsupp.single s (1 : ℚ) := by
+    conv_lhs => rw [← Finsupp.sum_single b]
+    rw [Finsupp.sum]
+    refine Finset.sum_congr rfl fun s _ => ?_
+    simp [Finsupp.smul_single]
+  rw [hsum_b, map_sum, pn_period_sum]
+  refine Finset.sum_eq_zero fun s hs => ?_
+  have hne : b s ≠ 0 := Finsupp.mem_support_iff.mp hs
+  rw [map_smul, period_smul, hsingle s (hbX s hne) (hbS s hne), mul_zero]
+
+/-- Smoothly homologous chains in `X` have equal periods against forms closed along `X`. -/
+theorem period_eq_of_homologous_of_closedAlong {n m : ℕ} {X : Set (HSpace n)}
+    {ω : AmbientForm (HSpace n) m} (hω : ∀ r : ℕ, ContDiff ℝ r ω) (hωX : ClosedAlong X ω)
+    {c₁ c₂ : Chain m (HSpace n)} {b : Chain (m + 1) (HSpace n)} (hbX : ChainIn X b)
+    (hbS : IsSmoothChain b) (hdiff : boundary m b = c₁ - c₂) : period ω c₁ = period ω c₂ := by
+  have h := period_boundary_eq_zero_of_closedAlong hω hωX hbX hbS
+  rw [hdiff, period_sub] at h
+  exact sub_eq_zero.mp h
+
+/-- Continuous version on a smooth projective `X`: the bounding chain may be any continuous chain
+in `X` whose boundary is smooth. -/
+theorem period_boundary_eq_zero_continuous_of_closedAlong {n d m : ℕ} {X : Set (HSpace n)}
+    (hX : SmoothProj n d X) {ω : AmbientForm (HSpace n) m} (hω : ∀ r : ℕ, ContDiff ℝ r ω)
+    (hωX : ClosedAlong X ω) {b : Chain (m + 1) (HSpace n)} (hbX : ChainIn X b)
+    (hbd : IsSmoothChain (boundary m b)) : period ω (boundary m b) = 0 := by
+  obtain ⟨b', hb'X, hb'S, hb'⟩ := smoothing_rel_boundary hX b hbX hbd
+  rw [← hb']
+  exact period_boundary_eq_zero_of_closedAlong hω hωX hb'X hb'S
+
+/-- Continuous homology invariance of periods of forms closed along a smooth projective `X`. -/
+theorem period_eq_of_homologous_continuous_of_closedAlong {n d m : ℕ} {X : Set (HSpace n)}
+    (hX : SmoothProj n d X) {ω : AmbientForm (HSpace n) m} (hω : ∀ r : ℕ, ContDiff ℝ r ω)
+    (hωX : ClosedAlong X ω) {c₁ c₂ : Chain m (HSpace n)} (hc₁ : IsSmoothChain c₁)
+    (hc₂ : IsSmoothChain c₂) {b : Chain (m + 1) (HSpace n)} (hbX : ChainIn X b)
+    (hdiff : boundary m b = c₁ - c₂) : period ω c₁ = period ω c₂ := by
+  have hbd : IsSmoothChain (boundary m b) := by rw [hdiff]; exact isSmoothChain_sub hc₁ hc₂
+  have h := period_boundary_eq_zero_continuous_of_closedAlong hX hω hωX hbX hbd
+  rw [hdiff, period_sub] at h
+  exact sub_eq_zero.mp h
+
+/-- The Bridge's off-diagonal test forms are closed along `X`. -/
+theorem closedAlong_of_offDiagonalTest {n d k : ℕ} {X : Set (HSpace n)} (hX : SmoothProj n d X)
+    {ω : AmbientForm (HSpace n) (2 * k)} (hω : OffDiagonalTest X d k ω) : ClosedAlong X ω := by
+  intro g hg hgX t ht
+  obtain ⟨U, chartG, u₀, hHol, hu₀, hfu₀, htan⟩ := tangent_in_chart_range hX hg ht hgX
+  choose w hw using fun i : Fin (2 * k + 1) => htan (Pi.single i (1 : ℝ))
+  rcases hω with ⟨_, a, b', _, _, htest⟩
+  have hclosed := (htest U chartG hHol u₀ hu₀).1 w
+  have hfun : (fun i : Fin (2 * k + 1) => fderiv ℝ g t (Pi.single i (1 : ℝ))) =
+      (fun i => fderiv ℝ (fun r => projPt (chartG r)) u₀ (w i)) := funext hw
+  rw [← hfu₀, hfun]
+  exact hclosed
+
+/-- The Fubini-Study form is closed along every subset of `Pn n`. -/
+theorem pnFS_closedAlong {n : ℕ} {X : Set (HSpace n)} (hX : X ⊆ Pn n) : ClosedAlong X (pnFS n) := by
+  intro g hg hgX t ht
+  have hev : ∀ᶠ x in nhds t, g x ∈ Pn n :=
+    Filter.eventually_of_mem (isOpen_interior.mem_nhds ht) fun x hx => hX (hgX x (interior_subset hx))
+  exact pn_extDeriv_FS_eq_zero (pn_idem (hX (hgX t (interior_subset ht)))) _
+    fun i => pn_tangent_offdiag (hg t) hev _
+
+/-- Degree-2 de Rham injectivity on `CP^(n+1)` in closed-along form: a smooth 2-cycle bounds a
+smooth 3-chain in `Pn (n + 1)` if and only if its period vanishes against every smooth form
+closed along `Pn (n + 1)`, if and only if its Fubini-Study period vanishes. -/
+theorem pn_deg2_bounds_iff {n : ℕ} {c : Chain 2 (HSpace (n + 1))} (hcX : ChainIn (Pn (n + 1)) c)
+    (hcS : IsSmoothChain c) (hcC : boundary 1 c = 0) :
+    ((∃ b : Chain 3 (HSpace (n + 1)), ChainIn (Pn (n + 1)) b ∧ IsSmoothChain b ∧
+        boundary 2 b = c) ↔
+      ∀ ω : AmbientForm (HSpace (n + 1)) 2, (∀ r : ℕ, ContDiff ℝ r ω) →
+        ClosedAlong (Pn (n + 1)) ω → period ω c = 0) ∧
+    ((∃ b : Chain 3 (HSpace (n + 1)), ChainIn (Pn (n + 1)) b ∧ IsSmoothChain b ∧
+        boundary 2 b = c) ↔ period (pnFS (n + 1)) c = 0) := by
+  have hfwd : (∃ b : Chain 3 (HSpace (n + 1)), ChainIn (Pn (n + 1)) b ∧ IsSmoothChain b ∧
+      boundary 2 b = c) → ∀ ω : AmbientForm (HSpace (n + 1)) 2, (∀ r : ℕ, ContDiff ℝ r ω) →
+        ClosedAlong (Pn (n + 1)) ω → period ω c = 0 := by
+    rintro ⟨b, hbX, hbS, rfl⟩ ω hω hωX
+    exact period_boundary_eq_zero_of_closedAlong hω hωX hbX hbS
+  refine ⟨⟨hfwd, fun h => dri_deg2_Pn hcX hcS hcC
+      (h _ (pn_contDiff_FS _) (pnFS_closedAlong subset_rfl))⟩,
+    ⟨fun hb => hfwd hb _ (pn_contDiff_FS _) (pnFS_closedAlong subset_rfl),
+      fun h => dri_deg2_Pn hcX hcS hcC h⟩⟩
+
+end ClosedAlongStokes
+
 end OMA.HodgeStokesBridge
